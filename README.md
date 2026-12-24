@@ -18,12 +18,12 @@ Ticketing for paid meetups and workshops on Privacy Pools v2. The payment transa
 
 Open the [live page](https://chenyiheng162-byte.github.io/hushstub/) and press **Walk through the round**. It replays one real round from public BSC testnet: your browser fetches each transaction from a public RPC (and says so when it has to use the saved copy), then
 
-- verifies the Groth16 proofs of the deposit, the private payment, the cash-out and a two-ticket withdrawal,
+- verifies the Groth16 proofs of the deposit, the private payment, the cash-out and a two-ticket withdrawal, with keys it compares against the pool's on-chain verifier contracts,
 - recomputes the context hash that binds each proof to its processor and encrypted notes,
 - rebuilds the pool's state tree from its leaves and compares the root with the one the pool logged,
 - checks the ticket the way the door does, and lets you try four ways to cheat.
 
-**What the replay is not.** It signs and sends nothing. The transactions come from our own scripted run (24 December 2026) on a self-deployed, unofficial copy of v2. The mock ASP approves every deposit, and one key of ours is its signer, the relayer and the faucet, so the run shows the mechanism, not privacy from us. The list of tree leaves and the verification keys (from 0xbow's circuits) ship with the page. Buying a ticket of your own needs your own deployment and mock ASP (below).
+**What the replay is not.** It signs and sends nothing. The transactions come from our own scripted run (24 December 2026) on a self-deployed, unofficial copy of v2. The mock ASP approves every deposit, and one key of ours is its signer, the relayer and the faucet, so the run shows the mechanism, not privacy from us. The list of tree leaves and the verification keys (from 0xbow's circuits) ship with the page; the leaves are checked against the root the pool logged, the keys against the bytecode of the verifiers the pool uses. Buying a ticket of your own needs your own deployment and mock ASP (below).
 
 ## Run it
 
@@ -40,7 +40,7 @@ Open the page, then: **Host** issues seats and copies an invite; **Guest** paste
 ```sh
 npm ci               # once, if you have not run setup.sh
 npm test             # ticket checks, plus every replay step on the saved testnet transactions (no network, no setup.sh needed)
-npm run build && npx tsx scripts/replay-check.ts   # the published page in headless Chrome: live RPC, then RPC blocked
+npm run build && npx tsx scripts/replay-check.ts   # the published page in headless Chrome: live RPC, RPC blocked, RPC that never answers
 npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, same seat paid twice, cash out
 REHEARSE=1 npm run e2e   # the same through the public-testnet code path (signed deployment), still on a local fork
 npm run record       # re-record the demo video (needs Google Chrome and macOS arm64, or set FFMPEG/CHROME)

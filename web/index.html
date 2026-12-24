@@ -20,7 +20,7 @@
       <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. Walk through a real round: your browser fetches each transaction from public BSC testnet, verifies the zero-knowledge proofs and rebuilds the pool's tree itself.</p>
       <dl class="bounds">
         <dt>Real</dt><dd>Transactions on public BSC testnet from our own scripted run on 24 December 2026.</dd>
-        <dt>Replay</dt><dd>This page signs and sends nothing; you are not buying a ticket. The list of tree leaves and the verification keys (from 0xbow's circuits) ship with the page.</dd>
+        <dt>Replay</dt><dd>This page signs and sends nothing; you are not buying a ticket. The list of tree leaves and the verification keys ship with the page; the first is checked against the root the pool logged, the second against the pool's on-chain verifiers.</dd>
         <dt>Ours, not official</dt><dd>A self-deployed copy of v2 with 0xbow's mock ASP, which approves every deposit. One key of ours is the mock ASP, the relayer and the faucet, and there is no real anonymity set. No real money.</dd>
       </dl>
     </div>

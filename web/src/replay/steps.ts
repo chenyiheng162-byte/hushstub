@@ -1,7 +1,7 @@
 // The walkthrough as data: each step states what happened, what a stranger can see, which v2 feature it uses,
 // and runs its own checks on the transaction data. Pure apart from the injected chain reads, so tests run it in Node.
 import { commitmentOf, verifyTicket, type DoorList, type Hex, type Poseidon, type Ticket } from "../ticket.ts";
-import { appearsIn, aspRootOf, COMMITMENT_LEAF_TAG, decodeDeposit, decodeTransact, leanRoot, leavesOf,
+import { appearsIn, aspRootOf, COMMITMENT_LEAF_TAG, decodeDeposit, decodeTransact, keyIsInCode, leanRoot, leavesOf,
   type Groth16Verify, type TxRecord } from "./verify.ts";
 import { TXS, type TxName } from "./round.ts";
 import vkeys from "./vkeys.json" with { type: "json" };
@@ -9,7 +9,11 @@ import deployment from "../../../deployment.chain97.json" with { type: "json" };
 
 export interface Result { name: string; status: "pass" | "fail" | "skip"; detail?: string }
 /** Reads of current contract state. Absent or failing reads are reported as skipped, never as passed. */
-export interface Chain { commitments(c: bigint): Promise<bigint>; spentNullifiers(n: bigint): Promise<bigint> }
+export interface Chain {
+  commitments(c: bigint): Promise<bigint>; spentNullifiers(n: bigint): Promise<bigint>;
+  /** Bytecode of the verifier contract the pool uses for this circuit. */
+  verifierCode(circuit: string): Promise<string>;
+}
 export interface Round {
   tx: Record<TxName, TxRecord>; leaves: bigint[]; door: DoorList; ticket: Ticket;
   hash: Poseidon; groth16: Groth16Verify; chain?: Chain;
@@ -24,11 +28,18 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const vkey = (name: string) => (vkeys as Record<string, unknown>)[name];
 const short = (v: bigint | string) => `0x${BigInt(v).toString(16).padStart(64, "0").slice(0, 12)}…`;
 
-async function read(name: string, call: (() => Promise<bigint>) | undefined): Promise<Result> {
+async function read(name: string, call: (() => Promise<boolean>) | undefined): Promise<Result> {
   if (!call) return { name, status: "skip", detail: "no public RPC reachable" };
-  try { return check(name, (await call()) > 0n); }
+  try { return check(name, await call()); }
   catch { return { name, status: "skip", detail: "public RPC did not answer" }; }
 }
+
+/** A reverted transaction, or one sent to some other contract, proves nothing. */
+const landed = (contract: string, address: string, ...records: TxRecord[]) =>
+  check(`Succeeded on chain, sent to our ${contract}`, records.every((t) => t.status === "success" && same(t.to, address)));
+/** The key ships with the page, so compare it with the one the pool itself verifies against. */
+const keyCheck = (r: Round, circuit: string) => read("Verification key is the one in the pool's on-chain verifier contract",
+  r.chain && (async () => keyIsInCode(vkey(circuit), await r.chain!.verifierCode(circuit))));
 
 /** The leaves a transaction logged, and whether our own tree over all leaves up to then gives the logged root. */
 function treeChecks(r: Round, record: TxRecord, commitments: readonly bigint[]): Result[] {
@@ -52,8 +63,10 @@ function isEarlierRoot(r: Round, root: bigint, before: number): boolean {
 async function proofChecks(r: Round, record: TxRecord) {
   const t = decodeTransact(record.input);
   return { t, results: [
+    landed("PoolVault", deployment.poolAddress, record),
     check(`Zero-knowledge proof verifies here (Groth16, ${t.circuit.replace("transact_", "")} circuit)`,
       await r.groth16(vkey(t.circuit), t.publicSignals, t.proof)),
+    await keyCheck(r, t.circuit),
     check("Proof is bound to this processor and these encrypted notes (context hash)", t.context === t.recomputedContext),
     check("Processor is the wallet that sent the transaction", same(t.processor, record.from)),
   ] };
@@ -82,7 +95,7 @@ export const STEPS: Step[] = [
     async run(r) {
       const txs = [r.tx.joinPolicy, r.tx.joinViewingKey];
       return [
-        check("Both went to our Keystore contract", txs.every((t) => same(t.to, deployment.keystoreAddress))),
+        landed("Keystore", deployment.keystoreAddress, ...txs),
         check("Both came from the same wallet that deposits next", txs.every((t) => same(t.from, r.tx.deposit.from))),
       ];
     },
@@ -95,7 +108,9 @@ export const STEPS: Step[] = [
     async run(r) {
       const d = decodeDeposit(r.tx.deposit.input);
       return [
+        landed("Entrypoint", deployment.entrypointAddress, r.tx.deposit),
         check("Deposit proof verifies here (Groth16)", await r.groth16(vkey("deposit"), d.publicSignals, d.proof)),
+        await keyCheck(r, "deposit"),
         check("Proven amount equals the coins sent", d.value === BigInt(r.tx.deposit.value)),
         check("Proof is bound to the encrypted note (context hash)", d.context === d.recomputedContext),
         ...treeChecks(r, r.tx.deposit, [d.commitment]),
@@ -108,7 +123,7 @@ export const STEPS: Step[] = [
     seen: "A new approval root.",
     feature: "ASPRegistry: private transfers must prove membership in the latest approved set",
     async run(r) {
-      return [check("The root published here is the one the payment proof uses",
+      return [landed("ASPRegistry", deployment.aspRegistryAddress, r.tx.screen), check("The root published here is the one the payment proof uses",
         aspRootOf(r.tx.screen.input) === decodeTransact(r.tx.payment.input).aspRoot)];
     },
   },
@@ -116,7 +131,7 @@ export const STEPS: Step[] = [
     id: "pay", title: "The buyer pays, privately", txs: ["payment"],
     story: "The browser builds a proof; a relayer sends it. The new note for the host is the receipt, and the receipt is the ticket.",
     seen: "A relayer called the pool. No buyer, host or amount.",
-    feature: "Private transfer (PoolVault.transact) with a relayer as processor; Note hints for discovery",
+    feature: "Private transfer (PoolVault.transact) with a relayer as processor; note hints for discovery",
     async run(r) {
       const record = r.tx.payment;
       const { t, results } = await proofChecks(r, record);
@@ -154,7 +169,7 @@ export const STEPS: Step[] = [
   },
   {
     id: "cashout", title: "The host cashes out", txs: ["hostPolicy", "hostViewingKey", "cashout"],
-    story: "The host registers once, then withdraws the ticket note. Up to five tickets fit in one withdrawal.",
+    story: "The host registers once, then withdraws the ticket note. Up to five tickets fit in one withdrawal. The commitment stays in the pool, so the door still recognises a ticket after cash-out.",
     seen: "The host's wallet and the amount withdrawn, not which payment it came from.",
     feature: "Withdrawal (PoolVault.transact with amountOut); one nullifier per spent note",
     async run(r) {
@@ -166,7 +181,7 @@ export const STEPS: Step[] = [
         check("Withdraws exactly the ticket price", t.amountOut === BigInt(r.door.price)),
         check("Names none of the payment's notes", paid.every((c) => !appearsIn(record, c))),
         await read("The spent note's nullifier is marked spent on chain",
-          r.chain && (() => r.chain!.spentNullifiers(t.nullifiers[0]))),
+          r.chain && (async () => (await r.chain!.spentNullifiers(t.nullifiers[0])) > 0n)),
       ];
     },
   },

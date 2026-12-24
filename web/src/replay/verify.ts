@@ -74,6 +74,16 @@ export function leavesOf(pool: string, logs: Log[]) {
   });
 }
 
+interface VerificationKey { vk_alpha_1: string[]; vk_beta_2: string[][]; vk_gamma_2: string[][]; vk_delta_2: string[][]; IC: string[][] }
+/** A Groth16 verifier contract carries its key as constants: is every number of `vkey` in that bytecode? */
+export function keyIsInCode(vkey: unknown, code: string): boolean {
+  const k = vkey as VerificationKey;
+  const numbers = [k.vk_alpha_1.slice(0, 2), ...[k.vk_beta_2, k.vk_gamma_2, k.vk_delta_2].flatMap((p) => p.slice(0, 2)),
+    ...k.IC.map((p) => p.slice(0, 2))].flat();
+  const hex = code.toLowerCase();
+  return numbers.every((n) => hex.includes(BigInt(n).toString(16)));
+}
+
 /** Root of a LeanIMT: pairs are hashed level by level, an unpaired node moves up unchanged. */
 export function leanRoot(hash: Poseidon, leaves: bigint[]): bigint {
   let level = leaves;
@@ -85,8 +95,10 @@ export function leanRoot(hash: Poseidon, leaves: bigint[]): bigint {
   return level[0] ?? 0n;
 }
 
-/** Is `value` written anywhere in the bytes a public observer gets from this transaction? */
+/** Is `value` written anywhere in the bytes a public observer gets from this transaction?
+ *  An address is searched as its 20 bytes, so a packed copy counts too; anything else as a 32-byte word. */
 export function appearsIn(record: TxRecord, value: bigint | string): boolean {
-  const word = BigInt(value).toString(16).padStart(64, "0");
+  const address = typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value);
+  const word = address ? value.slice(2).toLowerCase() : BigInt(value).toString(16).padStart(64, "0");
   return [record.input, ...record.logs.flatMap((l) => [...l.topics, l.data])].some((h) => h.toLowerCase().includes(word));
 }
