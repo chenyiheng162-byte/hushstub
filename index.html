@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hushstub: pay privately, your receipt is your ticket</title>
+  <script type="module" crossorigin src="./assets/index-DA2ojSTp.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-B6alCptp.css">
+</head>
+<body>
+<header>
+  <div><h1>Hushstub</h1><p>Pay privately. Your payment receipt is your ticket.</p></div>
+  <nav>
+    <button data-tab="host">1. Host</button><button data-tab="guest">2. Guest</button><button data-tab="door">3. Door</button>
+  </nav>
+</header>
+<div id="banner">Test demo only: local fork of BSC testnet, self-deployed (unofficial) Privacy Pools v2, mock ASP, no real funds. The anonymity set is just this demo.</div>
+<div id="showcase" hidden>
+  <div class="card">
+    <h2>The problem</h2>
+    <p>Charge for a meetup by plain transfer and the organiser learns every buyer's wallet, while anyone can read who paid whom and how much. Hushstub takes the payment through Privacy Pools v2 and turns the payment receipt into the ticket.</p>
+    <video id="sc-video" controls preload="metadata" src="./hushstub-demo.mp4"></video>
+    <p class="hint"><a href="https://github.com/chenyiheng162-byte/hushstub">Code, setup and limits on GitHub</a>. Deposits and cash-outs stay public, and a demo pool gives no real anonymity.</p>
+  </div>
+  <div class="card">
+    <h2>A real payment on public BSC testnet</h2>
+    <p class="hint">Your browser reads it from a public RPC right now. Self-deployed, unofficial Privacy Pools v2 with a mock ASP; no real money.</p>
+    <button id="sc-read" class="primary">Read it from the chain</button>
+    <pre id="sc-out"></pre>
+    <p class="hint"><a id="sc-link" href="https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d">Open the same transaction on BscScan</a></p>
+  </div>
+</div>
+<main>
+  <section id="host">
+    <div class="card">
+      <h2>Create an event</h2>
+      <label>Event name <input id="ev-name" value="Friday Solidity Night" maxlength="60"></label>
+      <div class="row"><label>Price (tBNB) <input id="ev-price" value="0.01"></label><label>Seats <input id="ev-seats" type="number" min="1" max="20" value="3"></label></div>
+      <button id="ev-create" class="primary">Issue seats</button>
+      <p class="hint">Each seat gets its own payment request. Send each invite to one person, privately.</p>
+    </div>
+    <div class="card">
+      <h2>Seats</h2>
+      <ul id="ev-list" class="seats"><li class="hint">No event yet.</li></ul>
+      <button id="ev-refresh">Check payments</button> <button id="ev-cash">Cash out tickets</button> <button id="ev-door">Copy door list</button> <button id="ev-backup">Download backup</button>
+      <p id="ev-status" class="status"></p>
+    </div>
+  </section>
+  <section id="guest">
+    <div class="card">
+      <h2>Your invite</h2>
+      <textarea id="g-invite" rows="3" placeholder="Paste your private invite"></textarea>
+      <p id="g-summary" class="hint"></p>
+      <div class="row"><button id="g-topup">Top up into the pool</button><button id="g-pay" class="primary" disabled>Pay privately</button></div>
+      <p id="g-status" class="status"></p>
+    </div>
+    <div class="card">
+      <h2>Your ticket</h2>
+      <div id="g-qr" class="qr"></div>
+      <textarea id="g-ticket" rows="6" readonly placeholder="Appears after payment"></textarea>
+      <div class="row"><button id="g-copy">Copy ticket</button><button id="g-chain">What does the public see?</button></div>
+      <pre id="g-public"></pre>
+    </div>
+  </section>
+  <section id="door">
+    <div class="card">
+      <h2>Scan a ticket</h2>
+      <ol id="d-intro" class="hint" hidden><li>The host sends each buyer a private invite.</li><li>The buyer pays through Privacy Pools: the payment transaction names no buyer, organiser or amount.</li><li>The door checks the receipt against the chain. A genuine one is filled in below: press Check ticket, then try the fakes.</li></ol>
+      <p id="d-event" class="hint"></p>
+      <textarea id="d-ticket" rows="7" placeholder="Paste a ticket"></textarea>
+      <div id="d-samples" class="row"></div>
+      <video id="d-video" playsinline muted hidden style="width:100%;max-width:320px"></video>
+      <div class="row"><button id="d-check" class="primary">Check ticket</button><button id="d-camera">Scan with camera</button><button id="d-reset">Forget admitted seats</button></div>
+      <label>Or scan a QR image <input id="d-file" type="file" accept="image/*"></label>
+      <details><summary>Use a door list from another device</summary><textarea id="d-list" rows="4" placeholder="Paste the host's door list (keep it private)"></textarea></details>
+    </div>
+    <div class="card">
+      <h2>Verdict</h2>
+      <div id="d-verdict" class="verdict">Waiting</div>
+      <ul id="d-checks" class="checks"></ul>
+    </div>
+  </section>
+</main>
+<footer>AI-assisted hackathon build. Built on 0xbow Privacy Pools v2 SDK 1.1.0.</footer>
+</body>
+</html>

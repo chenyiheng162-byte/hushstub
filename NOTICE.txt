@@ -1,0 +1,5 @@
+Hushstub web build. Hushstub's own code is MIT.
+This bundle also contains GPL-3.0 libraries used by @0xbow/privacy-pools-v2-sdk:
+snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves (https://www.gnu.org/licenses/gpl-3.0.txt).
+The build as distributed is therefore covered by the GPL-3.0.
+Source: https://github.com/chenyiheng162-byte/hushstub and the npm packages listed in its package-lock.json.
