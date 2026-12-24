@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hushstub: pay privately, your receipt is your ticket</title>
-  <script type="module" crossorigin src="./assets/index-DtZssFXs.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-TfHUjiQu.css">
+<link rel="icon" href="data:,">
+  <script type="module" crossorigin src="./assets/index-DH0zVaP8.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-b802cs2z.css">
 </head>
 <body>
 <header>
@@ -18,7 +19,10 @@
   <section id="replay">
     <div class="card intro">
       <h2>One private ticket, sold and checked. No wallet needed.</h2>
-      <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. Walk through a real round: your browser fetches each transaction from public BSC testnet, verifies the zero-knowledge proofs and rebuilds the pool's tree itself.</p>
+      <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. Walk through a real round from our own test run: your browser fetches each transaction from public BSC testnet and verifies the proofs itself.</p>
+    </div>
+    <div class="card" id="replay-bounds">
+      <h2>What is real here, and what is not</h2>
       <dl class="bounds">
         <dt>Real</dt><dd>Transactions on public BSC testnet from our own scripted run on 24 December 2026.</dd>
         <dt>Replay</dt><dd>This page signs and sends nothing; you are not buying a ticket. The list of tree leaves and the verification keys ship with the page; the first is checked against the root the pool logged, the second against the pool's on-chain verifiers.</dd>
