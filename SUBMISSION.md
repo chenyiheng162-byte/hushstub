@@ -2,6 +2,8 @@
 
 **One line:** Pay privately. Your payment receipt is your ticket.
 
+**Links:** [code](https://github.com/chenyiheng162-byte/hushstub) · [app website](https://chenyiheng162-byte.github.io/hushstub/) · [video](https://chenyiheng162-byte.github.io/hushstub/hushstub-demo.mp4). The X post introducing the product is linked from the HackQuest entry.
+
 **Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the [published page](https://chenyiheng162-byte.github.io/hushstub/) has the video, a live read of that testnet payment, and a sample-mode door.
 
 **User problem:** a paid meetup that takes a plain transfer hands the organiser every buyer's wallet and publishes its revenue and paying wallets. Hushstub takes the payment through Privacy Pools v2; the door learns only that this seat is paid.
@@ -16,7 +18,7 @@
 | Privacy Pools v2 features (25%) | Payment requests (one per seat, recipient unregistered and gasless), Keystore registration, deposit with ASP screening, private transfer through a relayer as processor, note discovery by request tag, receipt-style commitment verification, request expiry, multi-note withdrawal. |
 | User experience (20%) | Three tabs: Host, Guest, Door. Invite in, QR ticket out, scanned at the door from an image or camera, one-word verdict ADMIT / REJECT with each check listed. The door needs no wallet and no gas. |
 | Privacy design (15%) | Per-seat private invites, never a public fixed-price request; door list kept off chain; the pool address is taken from the host's list, never from the ticket; relayer only forwards `PoolVault.transact`; a plain list of what is still visible (README). |
-| Technical implementation (10%) | Official SDK 1.1.0 and unmodified upstream contracts; no new circuits or cryptography; unit tests for forgeries and an end-to-end script on the fork that also checks the chain data for leaks. |
+| Technical execution (10%) | Official SDK 1.1.0 and unmodified upstream contracts; no new circuits or cryptography; unit tests for forgeries and an end-to-end script on the fork that also checks the chain data for leaks. |
 
 ## What was actually run (2026-12-23 to 24)
 
