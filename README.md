@@ -112,6 +112,6 @@ Invites and the door list are private data. Never publish payment requests with 
 
 ## Licences
 
-This repository: MIT, except `contracts/DeployHushstub.s.sol` (BUSL-1.1). Upstream, fetched by `setup.sh` and not redistributed: Privacy Pools v2 contracts (BUSL-1.1; non-production use only here), circuits (GPL-3.0), SDK and mock ASP (MIT).
+This repository: MIT, except `contracts/DeployHushstub.s.sol` (BUSL-1.1) and two files taken from 0xbow's GPL-3.0 circuits: `web/src/replay/vkeys.json` (verification keys) and `test/fixtures/verifier-code.json` (bytecode of the pool's verifier contracts, read from BSC testnet; source: [privacy-pools-v2-monorepo](https://github.com/0xbow-io/privacy-pools-v2-monorepo), `packages/circuits`). Upstream, fetched by `setup.sh` and not redistributed otherwise: Privacy Pools v2 contracts (BUSL-1.1; non-production use only here), circuits (GPL-3.0), SDK and mock ASP (MIT).
 
-The built web app (`web/dist`) bundles GPL-3.0 libraries that the SDK depends on (snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves). If you distribute the build, it is covered by the GPL-3.0; the corresponding source is this repository plus those npm packages at the versions in `package-lock.json`. `web/src/replay/vkeys.json` holds verification keys from the upstream circuits (GPL-3.0).
+The built web app (`web/dist`) bundles GPL-3.0 libraries that the SDK depends on (snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves). If you distribute the build, it is covered by the GPL-3.0; the corresponding source is this repository plus those npm packages at the versions in `package-lock.json`.
