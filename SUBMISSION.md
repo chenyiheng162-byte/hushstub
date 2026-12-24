@@ -4,7 +4,7 @@
 
 **Links:** [code](https://github.com/chenyiheng162-byte/hushstub) · [app website](https://chenyiheng162-byte.github.io/hushstub/) · [video](https://chenyiheng162-byte.github.io/hushstub/hushstub-demo.mp4). The X post introducing the product is linked from the HackQuest entry.
 
-**Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the [published page](https://chenyiheng162-byte.github.io/hushstub/) has the video, a live read of that testnet payment, and a sample-mode door.
+**Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the [published page](https://chenyiheng162-byte.github.io/hushstub/) has the video and a door that checks the [ticket bought in it](https://testnet.bscscan.com/tx/0x493831fa786258a4abae83273dff785c71f0d08813074a63187a86cfd7dc6fa5) against public BSC testnet, live.
 
 **User problem:** a paid meetup that takes a plain transfer hands the organiser every buyer's wallet and publishes its revenue and paying wallets. Hushstub takes the payment through Privacy Pools v2; the door learns only that this seat is paid.
 
@@ -32,13 +32,13 @@
 
 ## Demo video
 
-`demo/hushstub-demo.mp4`: silent, English captions, a real recording (62 s). The host, guest and door flow runs against the local stack; the last part is the published page reading the public testnet payment from a public RPC, live. Waits for proofs and transactions are sped up 10x and marked on screen.
+`demo/hushstub-demo.mp4`: silent, English captions, a real recording (90 s). The whole host, guest and door flow, including the [private payment](https://testnet.bscscan.com/tx/0x493831fa786258a4abae83273dff785c71f0d08813074a63187a86cfd7dc6fa5) and the cash-out, runs on public BSC testnet; the last part is the published page checking that same ticket through a public RPC, live. Waits for proofs and transactions are sped up 10x and marked on screen.
 
 ## Honest limits
 
 - Testnet or local fork only, self-deployed unofficial contracts, mock ASP that approves everything, demo relayer and faucet.
 - A demo pool gives no real anonymity. Tickets are bearer items. The used-ticket list is per browser.
-- The static page cannot pay: its door runs in sample mode (recorded chain data), and the only live item is the read of the testnet payment.
+- The static page cannot issue or pay: it only checks the published test ticket against the chain.
 - Upstream contracts are BUSL-1.1: non-production use only.
 - Built with AI assistance.
 

@@ -2,7 +2,7 @@
 
 **Pay privately. Your payment receipt is your ticket.**
 
-[Live page](https://chenyiheng162-byte.github.io/hushstub/) · [Demo video](https://chenyiheng162-byte.github.io/hushstub/hushstub-demo.mp4) · [Private payment on BSC testnet](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d)
+[Live page](https://chenyiheng162-byte.github.io/hushstub/) · [Demo video](https://chenyiheng162-byte.github.io/hushstub/hushstub-demo.mp4) · [The payment in the video, on BSC testnet](https://testnet.bscscan.com/tx/0x493831fa786258a4abae83273dff785c71f0d08813074a63187a86cfd7dc6fa5)
 
 ## The problem
 
@@ -92,7 +92,7 @@ Invites and the door list are private data. Never publish payment requests with 
 - The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
 - In-app keys live in `localStorage`. Test use only.
 - The local stack downloads circuit files from 0xbow's repository on first use, caches them in `stack/.run/`, and serves them to the SDK, which checks them against its pinned hashes.
-- A static deployment of `web/dist` cannot create or pay anything. It opens in **sample mode**, where the door check runs in the browser but chain lookups replay a table recorded from a local fork run. The one live item there is a read of the real testnet payment from a public RPC.
+- A static deployment of `web/dist` cannot create or pay anything. Its door checks a ticket bought on public BSC testnet (the one in the video) and looks it up on that chain, live, through public RPCs. The ticket and door list there are published test data.
 
 ## Layout
 
