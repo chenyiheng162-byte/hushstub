@@ -14,10 +14,18 @@ done
 npm ci --no-audit --no-fund
 npm rebuild @foundry-rs/forge @foundry-rs/anvil --ignore-scripts=false >/dev/null
 C=upstream/packages/contracts
-(cd $C && npm install --no-save --no-package-lock --no-audit --no-fund --legacy-peer-deps \
+# Install into a directory of our own: running npm inside the upstream package would also pull its whole dev toolchain.
+D=$PWD/upstream/.doorstub-deps
+mkdir -p "$D" && [ -f "$D/package.json" ] || echo '{"private":true}' > "$D/package.json"
+npm install --prefix "$D" --no-audit --no-fund --legacy-peer-deps \
   @openzeppelin/contracts@5.4.0 @openzeppelin/contracts-upgradeable@5.4.0 @zk-kit/lean-imt.sol@2.0.1 \
-  poseidon-solidity@0.0.5 solady@0.1.26 \
-  github:foundry-rs/forge-std#v1.14.0 @safe-global/safe-contracts@github:safe-global/safe-smart-account#b75e250)
+  poseidon-solidity@0.0.5 solady@0.1.26
+ln -sfn "$D/node_modules" $C/node_modules
+# The two GitHub dependencies are unpacked from tarballs (npm's git install pulls their whole dev toolchain).
+# This must come after the npm step, which would otherwise prune them.
+fetch() { mkdir -p "$2" && curl -fsSL "https://codeload.github.com/$1" | tar xz -C "$2" --strip-components=1; }
+fetch foundry-rs/forge-std/tar.gz/refs/tags/v1.14.0 $C/node_modules/forge-std
+fetch safe-global/safe-smart-account/tar.gz/b75e250 $C/node_modules/@safe-global/safe-contracts
 grep -q PoseidonT3:0x33 $C/foundry.toml || perl -0pi -e "s|ffi = true\n|ffi = true\nlibraries = [\n  'node_modules/poseidon-solidity/PoseidonT3.sol:PoseidonT3:0x3333333C0A88F9BE4fd23ed0536F9B6c427e3B93',\n  'node_modules/poseidon-solidity/PoseidonT4.sol:PoseidonT4:0x4443338EF595F44e0121df4C21102677B142ECF0',\n]\n|" $C/foundry.toml
 # Foundry mangles a remapping target that ends in ".sol/", so go through a symlink.
 ln -sfn lean-imt.sol $C/node_modules/@zk-kit/lean-imt-src
