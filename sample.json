@@ -1,74 +1,64 @@
 {
-  "note": "Recorded from a local fork of BSC testnet. Chain lookups on the static page replay this table.",
+  "note": "Test data: a door list and ticket from a run on public BSC testnet. Never publish a real event's door list.",
+  "payment": "0x493831fa786258a4abae83273dff785c71f0d08813074a63187a86cfd7dc6fa5",
   "door": {
     "v": 1,
     "event": "Friday Solidity Night",
     "chainId": 97,
-    "poolVault": "0x081756A3b8009f490f4DC46e0333Ff440606Da5D",
+    "poolVault": "0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed",
     "tokenId": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-    "price": "10000000000000000",
+    "price": "200000000000000",
     "seats": [
       {
         "seat": 1,
-        "noteAddressHash": "0x119947ca4f9fe744a00fe70771e498411d4793ecc46768c47f46c5a2a66347fd"
+        "noteAddressHash": "0x176970c5ed0a3da210ac379f869634feead30c836aedabb54f39c6b8373179cf",
+        "expiresAt": "0x000000000000000000000000000000000000000000000000000001a2cbc85e13"
       },
       {
         "seat": 2,
-        "noteAddressHash": "0x02dd0d3bddde6275d99460fb1ade3fb6b86ea978a442f026d142726a9583ffe1"
+        "noteAddressHash": "0x1736c538c42cd28e2a4457d2763110a1dfa211c218ceef9a831e466f18d5ee03",
+        "expiresAt": "0x000000000000000000000000000000000000000000000000000001a2cbc85e16"
       },
       {
         "seat": 3,
-        "noteAddressHash": "0x26a875f69811417319188c082c3483bf55a5c58c867882022877986274601cf9"
+        "noteAddressHash": "0x25b54a3ca50a9096a5e44144e4990f3f91092b9b13bade55c4e61d5097886990",
+        "expiresAt": "0x000000000000000000000000000000000000000000000000000001a2cbc85e18"
       }
     ]
-  },
-  "commitments": {
-    "18928227034008767155739868327318974803862921739933683918619093480377180244023": "1798085767"
   },
   "tickets": {
     "genuine": {
       "v": 1,
       "chainId": 97,
-      "poolVault": "0x081756A3b8009f490f4DC46e0333Ff440606Da5D",
+      "poolVault": "0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed",
       "seat": 2,
-      "noteAddressHash": "0x02dd0d3bddde6275d99460fb1ade3fb6b86ea978a442f026d142726a9583ffe1",
+      "noteAddressHash": "0x1736c538c42cd28e2a4457d2763110a1dfa211c218ceef9a831e466f18d5ee03",
       "tokenId": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "value": "10000000000000000",
-      "label": "0x0e91e5501dd666c9e2012f31d9ad413ed6ff0e562054a1cdc65312c78c7e9d1d",
-      "commitment": "0x29d8ff315c8d643af7715a6b70fa8f5bb4a3decf72ce50259691956146d84837"
+      "value": "200000000000000",
+      "label": "0x0e3d3e689ed9613e07c1b3945620d3f3b2c50e9f92255b0c9f4595827439892c",
+      "commitment": "0x040cceffd9259825db80fc1ff5d9e7b42aafa9e7ba7ee31b7e9d76ff36b7cadd"
     },
     "edited amount": {
       "v": 1,
       "chainId": 97,
-      "poolVault": "0x081756A3b8009f490f4DC46e0333Ff440606Da5D",
+      "poolVault": "0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed",
       "seat": 2,
-      "noteAddressHash": "0x02dd0d3bddde6275d99460fb1ade3fb6b86ea978a442f026d142726a9583ffe1",
+      "noteAddressHash": "0x1736c538c42cd28e2a4457d2763110a1dfa211c218ceef9a831e466f18d5ee03",
       "tokenId": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "value": "10000000000000001",
-      "label": "0x0e91e5501dd666c9e2012f31d9ad413ed6ff0e562054a1cdc65312c78c7e9d1d",
-      "commitment": "0x29d8ff315c8d643af7715a6b70fa8f5bb4a3decf72ce50259691956146d84837"
-    },
-    "moved to another seat": {
-      "v": 1,
-      "chainId": 97,
-      "poolVault": "0x081756A3b8009f490f4DC46e0333Ff440606Da5D",
-      "seat": 3,
-      "noteAddressHash": "0x26a875f69811417319188c082c3483bf55a5c58c867882022877986274601cf9",
-      "tokenId": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "value": "10000000000000000",
-      "label": "0x0e91e5501dd666c9e2012f31d9ad413ed6ff0e562054a1cdc65312c78c7e9d1d",
-      "commitment": "0x29d8ff315c8d643af7715a6b70fa8f5bb4a3decf72ce50259691956146d84837"
+      "value": "200000000000001",
+      "label": "0x0e3d3e689ed9613e07c1b3945620d3f3b2c50e9f92255b0c9f4595827439892c",
+      "commitment": "0x040cceffd9259825db80fc1ff5d9e7b42aafa9e7ba7ee31b7e9d76ff36b7cadd"
     },
     "rehashed fake": {
       "v": 1,
       "chainId": 97,
-      "poolVault": "0x081756A3b8009f490f4DC46e0333Ff440606Da5D",
+      "poolVault": "0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed",
       "seat": 2,
-      "noteAddressHash": "0x02dd0d3bddde6275d99460fb1ade3fb6b86ea978a442f026d142726a9583ffe1",
+      "noteAddressHash": "0x1736c538c42cd28e2a4457d2763110a1dfa211c218ceef9a831e466f18d5ee03",
       "tokenId": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "value": "10000000000000000",
-      "label": "0x1234",
-      "commitment": "572375353279366709139818986796096402448166014490870561660270488621447125293"
+      "value": "200000000000000",
+      "label": "12345",
+      "commitment": "19162800005297224962813391532156546543991811792958174862247774329009934079771"
     }
   }
 }
