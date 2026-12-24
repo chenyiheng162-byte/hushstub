@@ -21,6 +21,7 @@ Open the page, then: **Host** issues seats and copies an invite; **Guest** paste
 ```sh
 npm test             # ticket verification unit tests (no network, no setup.sh needed)
 npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, cash out
+npm run record       # re-record the demo video (needs Google Chrome and macOS arm64, or set FFMPEG/CHROME)
 ```
 
 ## How it uses Privacy Pools v2 (`@0xbow/privacy-pools-v2-sdk@1.1.0`)

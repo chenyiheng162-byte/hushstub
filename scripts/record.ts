@@ -1,5 +1,10 @@
 // Records a real, silent run of the app (headless Chrome against the local stack) with English captions.
-import { mkdirSync, renameSync } from "node:fs";
+// Frames are screenshots at 5 fps. While a proof is being built or a transaction is pending, one frame is
+// taken every 2 s instead, so those waits are sped up 10x and the picture says so.
+// DEV=1 serves the UI from a Vite dev server instead of web/dist.
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { createServer as serveHttp } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { startStack } from "../stack/stack.ts";
 
@@ -7,12 +12,50 @@ const out = new URL("../demo/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const stack = await startStack(Number(process.env.PORT ?? 8793));
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", args: ["--mute-audio"] });
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: out, size: { width: 1280, height: 720 } } });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+let vite: { close(): Promise<void> } | undefined;
+if (process.env.DEV) {
+  const { createServer } = await import("vite");
+  const dev = await createServer({ root: "web", configFile: "web/vite.config.ts", server: { port: 5198, host: "127.0.0.1", hmr: false }, logLevel: "error" });
+  await dev.listen();
+  vite = dev;
+  const api = /^\/(config|rpc|asp\/|faucet|approve|relay|ipfs\/)/;
+  await ctx.route((u) => u.origin === stack.cfg.base && !api.test(u.pathname), async (route) => {
+    const u = new URL(route.request().url());
+    await route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:5198${u.pathname}${u.search}` }) });
+  });
+}
 const page: Page = await ctx.newPage();
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 const t0 = Date.now();
+
+// Any ffmpeg with libx264 works (FFMPEG=/path); the default is the npm-packaged macOS arm64 build.
+const ffmpeg = process.env.FFMPEG ?? new URL("../node_modules/@ffmpeg-installer/darwin-arm64/ffmpeg", import.meta.url).pathname;
+const enc = spawn(ffmpeg, ["-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "5", "-i", "pipe:0",
+  "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", `${out}doorstub-demo.mp4`], { stdio: ["pipe", "ignore", "inherit"] });
+let waiting = false, filming = true, frames = 0;
+const film = async () => {
+  while (filming) {
+    const started = Date.now();
+    try {
+      const jpg = await page.screenshot({ type: "jpeg", quality: 80 });
+      if (!enc.stdin.write(jpg)) await new Promise((r) => enc.stdin.once("drain", r));
+      frames++;
+    } catch { /* page busy or navigating */ }
+    await new Promise((r) => setTimeout(r, Math.max(20, (waiting ? 2000 : 200) - (Date.now() - started))));
+  }
+};
+/** Wait for a slow step with the sped-up badge on screen. */
+async function slow<T>(job: () => Promise<T>): Promise<T> {
+  await page.evaluate(() => {
+    const b = document.body.appendChild(Object.assign(document.createElement("div"), { id: "fast", textContent: "waiting: sped up 10x" }));
+    b.style.cssText = "position:fixed;right:14px;top:14px;background:#e5484d;color:#fff;font:700 16px system-ui;padding:6px 12px;border-radius:8px;z-index:100";
+  });
+  waiting = true;
+  try { return await job(); } finally { waiting = false; await page.evaluate(() => document.getElementById("fast")?.remove()); }
+}
 
 const caption = async (text: string, hold = 3500) => {
   await page.evaluate((t) => {
@@ -26,14 +69,16 @@ const caption = async (text: string, hold = 3500) => {
   console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${text}`);
   await page.waitForTimeout(hold);
 };
-const until = (sel: string, text: string | RegExp) => page.locator(sel).filter({ hasText: text }).waitFor({ timeout: 180_000 });
+const until = (sel: string, text: string | RegExp) => page.locator(sel).filter({ hasText: text }).waitFor({ timeout: 600_000 });
 const shot = (name: string) => page.screenshot({ path: `${out}${name}.png` });
 const tab = (name: string) => page.click(`nav button[data-tab="${name}"]`);
 
 let ok = false;
+let filmed: Promise<void> | undefined;
 try {
   await page.goto(stack.cfg.base);
-  await page.waitForSelector("body[data-ready]");
+  await page.waitForSelector("body[data-ready]", { timeout: 120_000 });
+  filmed = film();
   await caption("Doorstub: pay privately, your payment receipt is your ticket.", 4000);
   await caption("Everything here is a test: local fork of BSC testnet, self-deployed Privacy Pools v2, mock ASP, no real money.", 5000);
   await caption("The host issues three seats. Each seat is a private v2 payment request.", 2500);
@@ -46,10 +91,10 @@ try {
   await page.fill("#g-invite", invite);
   await caption("The guest opens the invite for seat 2, and tops up a shielded balance first.", 2500);
   await page.click("#g-topup");
-  await until("#g-status", /Shielded balance ready|Failed/);
+  await slow(() => until("#g-status", /Shielded balance ready|Failed/));
   await caption("Deposit done and screened (mock ASP). Now pay 0.01 out of 0.05: the change stays shielded.", 3500);
   await page.click("#g-pay");
-  await until("#g-status", /Paid privately|Failed/);
+  await slow(() => until("#g-status", /Paid privately|Failed/));
   await caption("A zero-knowledge proof was built in the browser and a relayer submitted it. This receipt is the ticket.", 4500);
   await shot("ticket");
   const ticket = await page.inputValue("#g-ticket");
@@ -78,22 +123,49 @@ try {
   await caption("Scan the same ticket again: already used.", 3500);
   await tab("host");
   await page.click("#ev-refresh");
-  await until("#ev-status", /seats paid|Failed/);
+  await slow(() => until("#ev-status", /seats paid|Failed/));
   await caption("The host's books reconcile by themselves: the v2 request tag finds the payment for seat 2.", 4500);
   await shot("host-paid");
   await page.click("#ev-cash");
-  await until("#ev-status", /Withdrew|Failed/);
+  await slow(() => until("#ev-status", /Withdrew|Failed/));
   await caption("The host withdraws. That step is public, but it does not point to the guest.", 4500);
   await caption("Limits: tickets are bearer copies (first scan wins), and a demo pool gives no real anonymity.", 5000);
   await caption("Doorstub. Built on the Privacy Pools v2 SDK. AI-assisted hackathon build.", 4000);
   ok = !(await page.locator(".status").allTextContents()).some((t) => t.startsWith("Failed"));
 } finally {
-  await shot("last");
-  const video = page.video();
+  await shot("last").catch(() => {});
+  filming = false;
+  await filmed;
+  await new Promise((r) => { enc.on("close", r); enc.stdin.end(); });
+  console.log(`video: ${frames} frames, ${(frames / 5).toFixed(0)}s`);
+  // Static sample mode: the built page with no backend at all.
+  const dist = new URL("../web/dist", import.meta.url).pathname;
+  if (!process.env.DEV) {
+    const site = serveHttp((req, res) => {
+      const path = new URL(req.url!, "http://x").pathname;
+      try {
+        const body = readFileSync(dist + (path === "/" ? "/index.html" : path));
+        res.writeHead(200, { "content-type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : "text/html" });
+        res.end(body);
+      } catch { res.writeHead(404); res.end(); }
+    });
+    await new Promise<void>((r) => site.listen(8795, "127.0.0.1", r));
+    const p = await ctx.newPage();
+    await p.goto("http://127.0.0.1:8795/");
+    await p.waitForSelector("body[data-ready]");
+    for (const [name, want] of [["genuine", "ADMIT"], ["edited amount", "REJECT"]]) {
+      await p.click(`text=Sample: ${name}`);
+      await p.click("#d-check");
+      await p.locator("#d-verdict").filter({ hasText: want }).waitFor({ timeout: 30_000 });
+      console.log(`static sample "${name}": ${want}`);
+    }
+    await p.screenshot({ path: `${out}static-sample.png` });
+    site.closeAllConnections();
+    site.close();
+  }
   await ctx.close();
-  if (video) renameSync(await video.path(), `${out}doorstub-demo.webm`);
-  // Static sample mode: serve the built page without a backend.
   await browser.close();
+  await vite?.close();
   await stack.stop();
   console.log(errors.length ? `browser errors:\n${errors.join("\n").slice(0, 3000)}` : "no browser errors");
   console.log(`record ${ok ? "ok" : "FAILED"}, ${((Date.now() - t0) / 1000).toFixed(0)}s`);

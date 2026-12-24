@@ -8,7 +8,8 @@
     "build": "vite build web",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "e2e": "tsx test/e2e.ts"
+    "e2e": "tsx test/e2e.ts",
+    "record": "tsx scripts/record.ts"
   },
   "dependencies": {
     "@0xbow/privacy-pools-v2-sdk": "1.1.0",
@@ -27,5 +28,8 @@
     "tsx": "4.23.16",
     "typescript": "5.9.3",
     "vite": "7.2.6"
+  },
+  "optionalDependencies": {
+    "@ffmpeg-installer/darwin-arm64": "4.1.5"
   }
 }

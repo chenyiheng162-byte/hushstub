@@ -16,7 +16,7 @@
 
 ## Demo video
 
-`demo/doorstub-demo.webm`: silent, English captions, a real screen recording of the app against the local stack.
+`demo/doorstub-demo.mp4`: silent, English captions, a real screen recording of the app against the local stack.
 
 ## Honest limits
 
