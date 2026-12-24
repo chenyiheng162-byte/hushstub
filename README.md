@@ -2,6 +2,14 @@
 
 **Pay privately. Your payment receipt is your ticket.**
 
+[Live page](https://chenyiheng162-byte.github.io/hushstub/) · [Demo video](https://chenyiheng162-byte.github.io/hushstub/hushstub-demo.mp4) · [Private payment on BSC testnet](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d)
+
+## The problem
+
+Someone running a paid meetup or workshop wants to be paid on chain and to know at the door who has paid. A plain transfer does that by exposing everyone: the organiser learns each buyer's wallet and can browse its history, and anyone watching the organiser's address can read the revenue and the list of paying wallets. Hushstub gives the organiser a yes or no per seat instead.
+
+![The door admits a genuine receipt](demo/admit.png)
+
 Ticketing for paid meetups and workshops on Privacy Pools v2. The payment transaction names no buyer, organiser or amount (deposits and cash-outs are public, see below); the door still verifies the ticket in seconds, read-only.
 
 > **Test demo.** By default it runs on a local fork of BSC testnet (chain 97); the same flow has also run on [public BSC testnet](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d). Both use a self-deployed, unofficial copy of Privacy Pools v2 and 0xbow's **mock ASP** (it approves everything). No real funds. AI-assisted build.
@@ -82,11 +90,11 @@ Invites and the door list are private data. Never publish payment requests with 
 - The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
 - In-app keys live in `localStorage`. Test use only.
 - The local stack downloads circuit files from 0xbow's repository on first use, caches them in `stack/.run/`, and serves them to the SDK, which checks them against its pinned hashes.
-- A static deployment of `web/dist` has no chain: it opens in **sample mode**, where the door check runs in the browser but chain lookups replay a table recorded from a local fork run.
+- A static deployment of `web/dist` cannot create or pay anything. It opens in **sample mode**, where the door check runs in the browser but chain lookups replay a table recorded from a local fork run. The one live item there is a read of the real testnet payment from a public RPC.
 
 ## Layout
 
-`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
+`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/live.ts` public-testnet read for the static page · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
 
 ## Licences
 

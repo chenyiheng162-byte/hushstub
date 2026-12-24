@@ -2,7 +2,11 @@
 
 **One line:** Pay privately. Your payment receipt is your ticket.
 
-**Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the published site shows sample mode.
+**Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the [published page](https://chenyiheng162-byte.github.io/hushstub/) has the video, a live read of that testnet payment, and a sample-mode door.
+
+**User problem:** a paid meetup that takes a plain transfer hands the organiser every buyer's wallet and publishes its revenue and paying wallets. Hushstub takes the payment through Privacy Pools v2; the door learns only that this seat is paid.
+
+**What stays private:** the payment transaction carries no buyer address, organiser address or amount. Deposits, cash-outs and timing are public (full list in the README).
 
 ## Against the judging criteria
 
@@ -18,20 +22,20 @@
 
 - `npm run typecheck`, 15 unit tests and `npm run build`: passed.
 - `REHEARSE=1 npm run e2e`: all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 49 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
-- `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, plus the static sample mode.
+- `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, the live testnet read on the built static page, plus the static sample mode (re-recorded 24 December).
 - `scripts/setup.sh` from a clean clone: passed, followed by the typecheck, tests, build, rehearsal and recording above.
 - Public BSC testnet (24 December): `npm run deploy`, then `npm run e2e` with small amounts: all checks passed. Two earlier runs stopped at a later step because the test wallet ran out of tBNB.
 - Not run: camera scanning on a real camera.
 
 ## Demo video
 
-`demo/hushstub-demo.mp4`: silent, English captions, a real recording of the app against the local stack (52 s); waits for proofs and transactions are sped up 10x and marked on screen.
+`demo/hushstub-demo.mp4`: silent, English captions, a real recording (62 s). The host, guest and door flow runs against the local stack; the last part is the published page reading the public testnet payment from a public RPC, live. Waits for proofs and transactions are sped up 10x and marked on screen.
 
 ## Honest limits
 
 - Testnet or local fork only, self-deployed unofficial contracts, mock ASP that approves everything, demo relayer and faucet.
 - A demo pool gives no real anonymity. Tickets are bearer items. The used-ticket list is per browser.
-- Static hosting shows sample mode only (door check against recorded chain data).
+- The static page cannot pay: its door runs in sample mode (recorded chain data), and the only live item is the read of the testnet payment.
 - Upstream contracts are BUSL-1.1: non-production use only.
 - Built with AI assistance.
 

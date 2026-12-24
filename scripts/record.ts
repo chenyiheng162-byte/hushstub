@@ -13,7 +13,7 @@ import { commitmentOf } from "../web/src/ticket.ts";
 const out = new URL("../demo/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const stack = await startStack(Number(process.env.PORT ?? 8793));
-const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", args: ["--mute-audio"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", args: ["--mute-audio", "--disable-gpu"] });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 let vite: { close(): Promise<void> } | undefined;
 if (process.env.DEV) {
@@ -74,6 +74,18 @@ const caption = async (text: string, hold = 3500) => {
 const until = (sel: string, text: string | RegExp) => page.locator(sel).filter({ hasText: text }).waitFor({ timeout: 600_000 });
 const shot = (name: string) => page.screenshot({ path: `${out}${name}.png` });
 const tab = (name: string) => page.click(`nav button[data-tab="${name}"]`);
+
+// The built page with no backend at all, as it is published.
+const dist = new URL("../web/dist", import.meta.url).pathname;
+const site = serveHttp((req, res) => {
+  const path = new URL(req.url!, "http://x").pathname;
+  try {
+    const body = readFileSync(dist + (path === "/" ? "/index.html" : path));
+    res.writeHead(200, { "content-type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : path.endsWith(".mp4") ? "video/mp4" : "text/html" });
+    res.end(body);
+  } catch { res.writeHead(404); res.end(); }
+});
+await new Promise<void>((r) => site.listen(8795, "127.0.0.1", r));
 
 let ok = false;
 let filmed: Promise<void> | undefined;
@@ -146,26 +158,29 @@ try {
   await slow(() => until("#ev-status", /Withdrew|Failed/));
   await caption("The host withdraws. That step is public, but it does not point to the guest.", 4500);
   await caption("Limits: tickets are bearer copies (first scan wins), and a demo pool gives no real anonymity.", 5000);
+  const failedStep = (await page.locator(".status").allTextContents()).some((t) => t.startsWith("Failed"));
+  // Public testnet: the published page reads the real payment from a public RPC while the camera runs.
+  if (!process.env.DEV) {
+    await page.goto("http://127.0.0.1:8795/");
+    await page.waitForSelector("body[data-ready]");
+    await page.evaluate(() => document.getElementById("sc-video")!.remove());
+    await caption("The same flow also ran on public BSC testnet (chain 97). This reads that payment from the chain, live.", 2500);
+    await page.click("#sc-read");
+    await until("#sc-out", /commitments\(\)|Failed/);
+    await caption("Public record: the relayer sends, value 0, no price in the calldata, two new commitments in the pool.", 7000);
+    await shot("testnet");
+    if ((await page.locator("#sc-out").textContent())!.startsWith("Failed")) throw new Error("testnet read failed");
+  }
   await caption("Hushstub. Built on the Privacy Pools v2 SDK. AI-assisted hackathon build.", 4000);
-  ok = !(await page.locator(".status").allTextContents()).some((t) => t.startsWith("Failed"));
+  ok = !failedStep;
 } finally {
   await shot("last").catch(() => {});
   filming = false;
   await filmed;
   await new Promise((r) => { enc.on("close", r); enc.stdin.end(); });
   console.log(`video: ${frames} frames, ${(frames / 5).toFixed(0)}s`);
-  // Static sample mode: the built page with no backend at all.
-  const dist = new URL("../web/dist", import.meta.url).pathname;
+  // Static sample mode still works.
   if (!process.env.DEV) {
-    const site = serveHttp((req, res) => {
-      const path = new URL(req.url!, "http://x").pathname;
-      try {
-        const body = readFileSync(dist + (path === "/" ? "/index.html" : path));
-        res.writeHead(200, { "content-type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : "text/html" });
-        res.end(body);
-      } catch { res.writeHead(404); res.end(); }
-    });
-    await new Promise<void>((r) => site.listen(8795, "127.0.0.1", r));
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:8795/");
     await p.waitForSelector("body[data-ready]");
@@ -176,9 +191,9 @@ try {
       console.log(`static sample "${name}": ${want}`);
     }
     await p.screenshot({ path: `${out}static-sample.png` });
-    site.closeAllConnections();
-    site.close();
   }
+  site.closeAllConnections();
+  site.close();
   await ctx.close();
   await browser.close();
   await vite?.close();

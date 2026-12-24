@@ -1,4 +1,5 @@
 import jsQR from "jsqr";
+import { readPayment } from "./live.ts";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
@@ -287,6 +288,13 @@ $("d-check").onclick = async () => {
   }
 };
 
+// ---- static page only: the recorded video and a live read of the public testnet payment
+$("sc-video").onerror = () => ($("sc-video").hidden = true);
+$("sc-read").onclick = (e) => busy("sc-out", e.target as HTMLElement, async (say) => {
+  say("Reading BSC testnet…");
+  say((await readPayment()).join("\n"));
+});
+
 // ---- start: live stack if present, otherwise the labelled recorded sample
 async function start() {
   try {
@@ -308,6 +316,7 @@ async function start() {
     }));
     field("d-ticket").value = JSON.stringify(sample!.tickets.genuine);
     $("d-intro").hidden = false;
+    $("showcase").hidden = false;
     show("door");
   }
   document.body.dataset.ready = "1";

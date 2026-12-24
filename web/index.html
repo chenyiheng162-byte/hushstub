@@ -13,6 +13,21 @@
   </nav>
 </header>
 <div id="banner">Test demo only: local fork of BSC testnet, self-deployed (unofficial) Privacy Pools v2, mock ASP, no real funds. The anonymity set is just this demo.</div>
+<div id="showcase" hidden>
+  <div class="card">
+    <h2>The problem</h2>
+    <p>Charge for a meetup by plain transfer and the organiser learns every buyer's wallet, while anyone can read who paid whom and how much. Hushstub takes the payment through Privacy Pools v2 and turns the payment receipt into the ticket.</p>
+    <video id="sc-video" controls preload="metadata" src="./hushstub-demo.mp4"></video>
+    <p class="hint"><a href="https://github.com/chenyiheng162-byte/hushstub">Code, setup and limits on GitHub</a>. Deposits and cash-outs stay public, and a demo pool gives no real anonymity.</p>
+  </div>
+  <div class="card">
+    <h2>A real payment on public BSC testnet</h2>
+    <p class="hint">Your browser reads it from a public RPC right now. Self-deployed, unofficial Privacy Pools v2 with a mock ASP; no real money.</p>
+    <button id="sc-read" class="primary">Read it from the chain</button>
+    <pre id="sc-out"></pre>
+    <p class="hint"><a href="https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d">Open the same transaction on BscScan</a></p>
+  </div>
+</div>
 <main>
   <section id="host">
     <div class="card">
