@@ -1,18 +1,30 @@
 // Records a real, silent run of the app (headless Chrome against the local stack) with English captions.
 // Frames are screenshots at 5 fps. While a proof is being built or a transaction is pending, one frame is
 // taken every 2 s instead, so those waits are sped up 10x and the picture says so.
+// With DEPLOYMENT + KEY_FILE the whole run is on public BSC testnet: the ticket it buys becomes the live sample of
+// the static page (web/public/sample.json). REHEARSE=1 films the same code path against a local fork, into OUT.
 // DEV=1 serves the UI from a Vite dev server instead of web/dist.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as serveHttp } from "node:http";
 import { chromium, type Page } from "playwright-core";
+import deployment from "../deployment.chain97.json" with { type: "json" };
+import { rehearsal } from "../stack/rehearse.ts";
 import { startStack } from "../stack/stack.ts";
+import { RPCS } from "../web/src/live.ts";
 import { poseidon } from "../web/src/pool.ts";
 import { commitmentOf } from "../web/src/ticket.ts";
 
-const out = new URL("../demo/", import.meta.url).pathname;
+const out = process.env.OUT ? `${process.env.OUT.replace(/\/$/, "")}/` : new URL("../demo/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
-const stack = await startStack(Number(process.env.PORT ?? 8793));
+const port = Number(process.env.PORT ?? 8793);
+if (process.env.REHEARSE && !process.env.OUT) throw new Error("REHEARSE needs OUT, so a rehearsal never replaces the demo files");
+const rehearse = process.env.REHEARSE ? await rehearsal(port + 2000, console.log) : undefined;
+const stack = await startStack(port, console.log, rehearse?.opts);
+const testnet = stack.cfg.network === "testnet";
+// Small amounts, so one filmed run on the public testnet costs about 0.001 tBNB.
+const [price, topUp] = testnet ? ["0.0002", "0.0005"] : ["0.01", "0.05"];
+const chapters: Record<string, number> = {};
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", args: ["--mute-audio", "--disable-gpu"] });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 let vite: { close(): Promise<void> } | undefined;
@@ -27,6 +39,9 @@ if (process.env.DEV) {
     await route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:5198${u.pathname}${u.search}` }) });
   });
 }
+// In a rehearsal the "public" chain is the local fork.
+if (rehearse) for (const url of RPCS) await ctx.route(`${url}/**`, async (route) =>
+  route.fulfill({ response: await route.fetch({ url: stack.rpcUrl }), headers: { "access-control-allow-origin": "*", "content-type": "application/json" } }));
 const page: Page = await ctx.newPage();
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -80,7 +95,9 @@ const dist = new URL("../web/dist", import.meta.url).pathname;
 const site = serveHttp((req, res) => {
   const path = new URL(req.url!, "http://x").pathname;
   try {
-    const body = readFileSync(dist + (path === "/" ? "/index.html" : path));
+    let body = readFileSync(dist + (path === "/" ? "/index.html" : path));
+    // The published page is pinned to our public deployment; a rehearsal has its own.
+    if (rehearse && path.endsWith(".js")) body = Buffer.from(body.toString().replaceAll(deployment.poolAddress, stack.cfg.poolAddress));
     res.writeHead(200, { "content-type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : path.endsWith(".mp4") ? "video/mp4" : "text/html" });
     res.end(body);
   } catch { res.writeHead(404); res.end(); }
@@ -102,20 +119,23 @@ try {
       p.style.cssText = `border-left:8px solid ${color};padding-left:20px;margin:0`;
     }
   });
-  await caption("Test demo: local fork of BSC testnet, self-deployed Privacy Pools v2, mock ASP, no real money.", 5500);
+  await caption(`Test demo on ${testnet ? "public BSC testnet" : "a local fork of BSC testnet"}: self-deployed Privacy Pools v2, mock ASP, no real money.`, 5500);
   await page.evaluate(() => document.getElementById("hook")!.remove());
+  chapters.host = frames / 5;
+  await page.fill("#ev-price", price);
   await caption("The host issues three seats. Each seat is a private v2 payment request.", 2500);
   await page.click("#ev-create");
   await until("#ev-status", "seats issued");
   await caption("Invites are sent one person at a time. The host needs no gas and no registration.", 4000);
   await page.click('#ev-list button[data-seat="2"]');
   const invite = await page.evaluate(() => document.body.dataset.invite!);
+  chapters.guest = frames / 5;
   await tab("guest");
   await page.fill("#g-invite", invite);
   await caption("The guest opens the invite for seat 2, and tops up a shielded balance first.", 2500);
   await page.click("#g-topup");
   await slow(() => until("#g-status", /Shielded balance ready|Failed/));
-  await caption("Deposits are public (address and amount), so top up early. Now pay 0.01 of 0.05 privately.", 4500);
+  await caption(`Deposits are public (address and amount), so top up early. Now pay ${price} of ${topUp} privately.`, 4500);
   await page.click("#g-pay");
   await slow(() => until("#g-status", /Paid privately|Failed/));
   await caption("A zero-knowledge proof was built in the browser and a relayer submitted it. This receipt is the ticket.", 4500);
@@ -123,6 +143,7 @@ try {
   const ticket = await page.inputValue("#g-ticket");
   await page.click("#g-chain");
   await until("#g-public", "sender");
+  const payment = await page.evaluate(() => document.body.dataset.payment!);
   await page.locator("#g-public").scrollIntoViewIfNeeded();
   await caption("What the public sees: the relayer as sender. No guest, no host, no amount.", 5500);
   await shot("public-view");
@@ -161,15 +182,32 @@ try {
   const failedStep = (await page.locator(".status").allTextContents()).some((t) => t.startsWith("Failed"));
   // Public testnet: the published page reads the real payment from a public RPC while the camera runs.
   if (!process.env.DEV) {
+    if (testnet) {
+      await page.click("#ev-door");
+      const door = JSON.parse(await page.evaluate(() => document.body.dataset.doorlist!));
+      const real = JSON.parse(ticket);
+      const sample = JSON.stringify({ note: "Test data: a door list and ticket from a run on public BSC testnet. Never publish a real event's door list.",
+        payment, door, tickets: { genuine: real, "edited amount": { ...real, value: String(BigInt(real.value) + 1n) }, "rehashed fake": fake } }, null, 2);
+      writeFileSync(`${dist}/sample.json`, sample);
+      if (!rehearse) writeFileSync(new URL("../web/public/sample.json", import.meta.url), sample);
+    }
     await page.goto("http://127.0.0.1:8795/");
     await page.waitForSelector("body[data-ready]");
     await page.evaluate(() => document.getElementById("sc-video")!.remove());
-    await caption("The same flow also ran on public BSC testnet (chain 97). This reads that payment from the chain, live.", 2500);
+    await caption(testnet ? "The published page has no backend. It reads that same payment from a public RPC, live."
+      : "The same flow also ran on public BSC testnet (chain 97). This reads that payment from the chain, live.", 2500);
     await page.click("#sc-read");
     await until("#sc-out", /commitments\(\)|Failed/);
     await caption("Public record: the relayer sends, value 0, no price in the calldata, two new commitments in the pool.", 7000);
     await shot("testnet");
     if ((await page.locator("#sc-out").textContent())!.startsWith("Failed")) throw new Error("testnet read failed");
+    if (testnet) {
+      await page.locator("#d-check").scrollIntoViewIfNeeded();
+      await page.click("#d-check");
+      await until("#d-verdict", "ADMIT");
+      await page.locator("#d-checks").scrollIntoViewIfNeeded();
+      await caption("Anyone can try the door there: the real ticket passes, checked against the public chain.", 5000);
+    }
   }
   await caption("Hushstub. Built on the Privacy Pools v2 SDK. AI-assisted hackathon build.", 4000);
   ok = !failedStep;
@@ -179,7 +217,9 @@ try {
   await filmed;
   await new Promise((r) => { enc.on("close", r); enc.stdin.end(); });
   console.log(`video: ${frames} frames, ${(frames / 5).toFixed(0)}s`);
-  // Static sample mode still works.
+  if (ok) for (const to of [`${dist}/chapters.json`, ...(rehearse ? [] : [new URL("../web/public/chapters.json", import.meta.url)])])
+    writeFileSync(to, JSON.stringify(chapters));
+  // The static page still works.
   if (!process.env.DEV) {
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:8795/");
@@ -188,7 +228,7 @@ try {
       await p.click(`text=Sample: ${name}`);
       await p.click("#d-check");
       await p.locator("#d-verdict").filter({ hasText: want }).waitFor({ timeout: 30_000 });
-      console.log(`static sample "${name}": ${want}`);
+      console.log(`static sample "${name}": ${want}${testnet ? " (live lookup)" : ""}`);
     }
     await p.screenshot({ path: `${out}static-sample.png` });
   }
@@ -198,6 +238,7 @@ try {
   await browser.close();
   await vite?.close();
   await stack.stop();
+  rehearse?.stop();
   console.log(errors.length ? `browser errors:\n${errors.join("\n").slice(0, 3000)}` : "no browser errors");
   console.log(`record ${ok ? "ok" : "FAILED"}, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }

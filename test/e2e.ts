@@ -1,14 +1,10 @@
 // Full flow against the local stack: host issues seats, guest pays privately, door verifies, forgeries fail.
 // REHEARSE=1 runs the public-testnet code path (fixed deployment, real key signing) against a local anvil fork.
 // DEPLOYMENT + KEY_FILE run it on chain 97 itself.
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createPublicClient, formatEther, http, parseEther, toHex } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { deployContracts } from "../stack/deploy-lib.ts";
-import { startStack, type StackOptions } from "../stack/stack.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { formatEther, parseEther } from "viem";
+import { rehearsal } from "../stack/rehearse.ts";
+import { startStack } from "../stack/stack.ts";
 import { cashOut, chainLookup, createEvent, newIdentity, openSession, payInvite, poseidon, publicClient, topUp } from "../web/src/pool.ts";
 import { commitmentOf, usedKey, verifyTicket, type Ticket } from "../web/src/ticket.ts";
 
@@ -19,26 +15,8 @@ const say = (s: string) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1)
 let failed = 0;
 const expect = (name: string, ok: boolean) => { say(`${ok ? "PASS" : "FAIL"} ${name}`); if (!ok) failed++; };
 
-/** A local fork funded with a throwaway key, so the fixed-deployment mode runs without any public-chain funds. */
-async function rehearsal(port: number): Promise<{ opts: StackOptions; stop: () => void }> {
-  const rpcUrl = `http://127.0.0.1:${port}`;
-  const anvil = spawn(process.env.ANVIL ?? new URL("../node_modules/.bin/anvil", import.meta.url).pathname,
-    ["--fork-url", process.env.FORK_RPC ?? "https://bsc-testnet-rpc.publicnode.com", "--chain-id", "97", "--port", String(port), "--silent"], { stdio: "ignore" });
-  process.once("exit", () => anvil.kill("SIGTERM"));
-  const pub = createPublicClient({ transport: http(rpcUrl) });
-  for (let i = 0; ; i++) try { await pub.getBlockNumber(); break; } catch (e) { if (i > 100) throw e; await new Promise((r) => setTimeout(r, 300)); }
-  const key = generatePrivateKey();
-  await pub.request({ method: "anvil_setBalance", params: [privateKeyToAccount(key).address, toHex(parseEther("1"))] } as never);
-  const dir = mkdtempSync(join(tmpdir(), "hushstub-"));
-  const keyFile = join(dir, "key");
-  writeFileSync(keyFile, key, { mode: 0o600 });
-  process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
-  say("rehearsal: deploying with a signed transaction");
-  return { opts: { deployment: await deployContracts({ rpcUrl, key }), keyFile, rpcUrl }, stop: () => anvil.kill("SIGTERM") };
-}
-
 const port = Number(process.env.PORT ?? 8791);
-const rehearse = process.env.REHEARSE ? await rehearsal(port + 2000) : undefined;
+const rehearse = process.env.REHEARSE ? await rehearsal(port + 2000, say) : undefined;
 const stack = await startStack(port, say, rehearse?.opts);
 try {
   const cfg = stack.cfg;
@@ -112,7 +90,9 @@ try {
 
   // Recorded sample for the static (no-backend) door page. Clearly labelled there.
   const ts = await look(cfg.poolAddress, BigInt(ticket.commitment));
-  if (!rehearse && cfg.network === "fork") writeFileSync(new URL("../web/public/sample.json", import.meta.url), JSON.stringify({
+  // A sample recorded on the public testnet (npm run record with DEPLOYMENT set) is better: never overwrite it.
+  const file = new URL("../web/public/sample.json", import.meta.url);
+  if (!rehearse && cfg.network === "fork" && !JSON.parse(readFileSync(file, "utf8")).payment) writeFileSync(file, JSON.stringify({
     note: "Recorded from a local fork of BSC testnet. Chain lookups on the static page replay this table.",
     door, commitments: { [usedKey(ticket)]: ts.toString() },
     tickets: { genuine: ticket, "edited amount": forged["edited amount"], "moved to another seat": forged["moved to another seat"], "rehashed fake": forged["rehashed fake"] },

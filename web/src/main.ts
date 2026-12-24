@@ -1,5 +1,5 @@
 import jsQR from "jsqr";
-import { readPayment } from "./live.ts";
+import { liveLookup, readPayment } from "./live.ts";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
@@ -14,7 +14,10 @@ const el = (tag: string, text = "", cls = "") => Object.assign(document.createEl
 const b64 = { enc: (v: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(v)))), dec: <T>(s: string) => JSON.parse(decodeURIComponent(escape(atob(s)))) as T };
 
 let cfg: StackConfig | undefined;
-let sample: { door: DoorList; commitments: Record<string, string>; tickets: Record<string, Ticket> } | undefined;
+/** Static page only. `payment` is set when the ticket was bought on the public testnet, so lookups go to the chain. */
+let sample: { door: DoorList; commitments?: Record<string, string>; payment?: `0x${string}`; tickets: Record<string, Ticket> } | undefined;
+/** Static page only: admissions last until reload, so a returning visitor is not met by "already used". */
+let sampleUsed: string[] = [];
 const sessions = new Map<string, Promise<Session>>();
 /** One identity per role and per deployment, kept in this browser only. */
 function session(role: "host" | "guest") {
@@ -182,6 +185,7 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
   const invite = readInvite();
   const res = await payInvite(cfg!, await session("guest"), invite, load<Balance>(noteKey())!.commitment, say);
   paidTx = res.hash;
+  document.body.dataset.payment = res.hash;
   save(noteKey(), res.change ?? { commitment: "0", value: "0" });
   save(boughtKey(), { ...load<Record<string, Ticket>>(boughtKey()), [String(invite.request.noteAddressHashes[0])]: res.ticket });
   showTicket(res.ticket);
@@ -261,6 +265,7 @@ $("d-camera").onclick = async () => {
 };
 $("d-reset").onclick = () => {
   const d = doorList();
+  sampleUsed = [];
   if (d) localStorage.removeItem(`hushstub:used-${d.poolVault}`);
   clearVerdict();
 };
@@ -274,13 +279,14 @@ $("d-check").onclick = async () => {
     // With a stack, the lookup is pinned to the deployment this page was configured for.
     if (cfg && door.poolVault.toLowerCase() !== cfg.poolAddress.toLowerCase()) throw new Error("Door list is for another pool");
     const ticket = parseTicket(field("d-ticket").value);
-    const lookup: CommitmentLookup = cfg ? chainLookup(cfg) : async (_p, c) => BigInt(sample!.commitments[c.toString()] ?? 0);
-    const used = new Set<string>(load<string[]>(`used-${door.poolVault}`) ?? []);
+    const lookup: CommitmentLookup = cfg ? chainLookup(cfg) : sample!.payment ? liveLookup : async (_p, c) => BigInt(sample!.commitments?.[c.toString()] ?? 0);
+    const used = new Set<string>(cfg ? load<string[]>(`used-${door.poolVault}`) ?? [] : sampleUsed);
     const v = await verifyTicket(ticket, door, used, await poseidon(), lookup);
     box.textContent = v.ok ? "ADMIT" : "REJECT";
     box.className = `verdict ${v.ok ? "ok" : "bad"}`;
     $("d-checks").replaceChildren(...v.checks.map((c) => el("li", c.ok ? c.name : `${c.name}: ${c.detail}`, c.ok ? "ok" : "bad")));
-    if (v.ok) save(`used-${door.poolVault}`, [...used, usedKey(ticket)]);
+    if (v.ok && cfg) save(`used-${door.poolVault}`, [...used, usedKey(ticket)]);
+    else if (v.ok) sampleUsed = [...used, usedKey(ticket)];
   } catch (e) {
     box.textContent = "REJECT";
     box.className = "verdict bad";
@@ -292,8 +298,24 @@ $("d-check").onclick = async () => {
 $("sc-video").onerror = () => ($("sc-video").hidden = true);
 $("sc-read").onclick = (e) => busy("sc-out", e.target as HTMLElement, async (say) => {
   say("Reading BSC testnet…");
-  say((await readPayment()).join("\n"));
+  say((await (sample?.payment ? readPayment(sample.payment, BigInt(sample.door.price)) : readPayment())).join("\n"));
 });
+/** Host and Guest need the local stack, so on the static page each points at its part of the recording. */
+async function linkChapters() {
+  const at = (await (await fetch("./chapters.json")).json()) as Record<"host" | "guest", number>;
+  for (const tab of ["host", "guest"] as const) {
+    const watch = el("button", "Watch this step in the video", "primary");
+    watch.onclick = () => {
+      const v = $<HTMLVideoElement>("sc-video");
+      v.currentTime = at[tab];
+      v.scrollIntoView({ block: "center" });
+      void v.play();
+    };
+    const note = el("div", "", "step");
+    note.append(el("p", "This step needs the local stack (two commands after setup, see GitHub), so its buttons are off here."), watch);
+    $(tab).querySelector(".card")!.prepend(note);
+  }
+}
 
 // ---- start: live stack if present, otherwise the labelled recorded sample
 async function start() {
@@ -307,7 +329,11 @@ async function start() {
     show("host");
   } catch {
     sample = await (await fetch("./sample.json")).json();
-    $("banner").textContent = "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";
+    $("banner").textContent = sample!.payment
+      ? "Test demo, no real money: the door below checks a real ticket against public BSC testnet, live. Self-deployed (unofficial) Privacy Pools v2, mock ASP. Selling and paying need the local stack."
+      : "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";
+    if (sample!.payment) $<HTMLAnchorElement>("sc-link").href = `https://testnet.bscscan.com/tx/${sample!.payment}`;
+    await linkChapters().catch(console.error);
     for (const id of ["ev-create", "ev-refresh", "ev-cash", "ev-door", "ev-backup", "g-topup", "g-pay", "g-copy", "g-chain"]) field(id).disabled = true;
     $("d-samples").replaceChildren(...Object.entries(sample!.tickets).map(([name, t]) => {
       const b = el("button", `Sample: ${name}`);

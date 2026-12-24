@@ -32,6 +32,7 @@ npm test             # ticket verification unit tests (no network, no setup.sh n
 npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, same seat paid twice, cash out
 REHEARSE=1 npm run e2e   # the same through the public-testnet code path (signed deployment), still on a local fork
 npm run record       # re-record the demo video (needs Google Chrome and macOS arm64, or set FFMPEG/CHROME)
+REHEARSE=1 OUT=/tmp/rehearse npm run record   # film the public-testnet version of the video on a local fork
 ```
 
 ## Public BSC testnet
@@ -46,6 +47,7 @@ npm run deploy -- send ~/.config/hushstub/deployer.key     # writes deployment.c
 npm run build
 DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key npm run stack
 DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key PRICE=0.0002 TOP_UP=0.0008 FAUCET_GAS=0.0008 npm run e2e   # small amounts; prints the payment transaction
+DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key FAUCET_GAS=0.0004 npm run record   # film the whole flow on the public testnet (about 0.0014 tBNB)
 ```
 
 The app still runs on your machine (127.0.0.1); that one key is the mock ASP's signer, the relayer and the faucet (at most 0.2 tBNB per top-up).
@@ -82,7 +84,7 @@ Invites and the door list are private data. Never publish payment requests with 
 
 - One admission per seat. If an invite is forwarded and paid twice, the second person is turned away although they paid; the host's list shows `PAID x2` and the host has to refund them (there is no refund button).
 - Invites expire 7 days after issue (the SDK default, which its session builder does not let us change). The host sees the date and can issue an expired unpaid seat again; door devices then need the new door list.
-- A top-up is the next multiple of 0.05 tBNB above the price. The demo keeps one shielded note per browser, so a second top-up does not add to the first.
+- A top-up is the next multiple of 0.05 tBNB above the price (0.0005 for test prices under 0.005). The demo keeps one shielded note per browser, so a second top-up does not add to the first.
 - Camera scanning has not been tried on a physical camera. The server listens on 127.0.0.1 only, so a phone cannot open the live app.
 - The demo relayer charges nothing and its fee quote is a placeholder; the host cashes out directly, not through the relayer.
 - A ticket is a bearer item. It does not prove identity; a copy works for whoever scans first, and several doors must share one used-list (this build keeps it per browser).
@@ -94,7 +96,7 @@ Invites and the door list are private data. Never publish payment requests with 
 
 ## Layout
 
-`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/live.ts` public-testnet read for the static page · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
+`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/live.ts` public-testnet read for the static page · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `stack/rehearse.ts` testnet mode on a local fork · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
 
 ## Licences
 

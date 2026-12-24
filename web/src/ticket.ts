@@ -64,9 +64,9 @@ export async function verifyTicket(
  */
 export const usedKey = (t: Pick<Ticket, "noteAddressHash">): string => BigInt(t.noteAddressHash).toString();
 
-/** A top-up is the next multiple of 0.05 above the price: always enough, and a common-looking amount. */
+/** A top-up is the next multiple of 0.05 above the price (0.0005 for test prices under 0.005): enough, and a common-looking amount. */
 export function topUpAmount(priceWei: bigint): bigint {
-  const step = 50_000_000_000_000_000n;
+  const step = priceWei < 5_000_000_000_000_000n ? 500_000_000_000_000n : 50_000_000_000_000_000n;
   return (priceWei / step + 1n) * step;
 }
 

@@ -25,6 +25,7 @@
 - `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, the live testnet read on the built static page, plus the static sample mode (re-recorded 24 December).
 - `scripts/setup.sh` from a clean clone: passed, followed by the typecheck, tests, build, rehearsal and recording above.
 - Public BSC testnet (24 December): `npm run deploy`, then `npm run e2e` with small amounts: all checks passed. Two earlier runs stopped at a later step because the test wallet ran out of tBNB.
+- `REHEARSE=1 npm run record`: the public-testnet version of the recording, filmed end to end on a local fork, including the published page checking the ticket bought in the same run.
 - Not run: camera scanning on a real camera.
 
 ## Demo video

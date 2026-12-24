@@ -64,6 +64,9 @@ test("top-up is always above the price", () => {
   assert.equal(topUpAmount(e16), 5n * e16);
   assert.equal(topUpAmount(5n * e16), 10n * e16);
   assert.equal(topUpAmount(10n * e16), 15n * e16);
+  const e14 = 10n ** 14n;
+  assert.equal(topUpAmount(2n * e14), 5n * e14); // the public-testnet recording: 0.0002 from 0.0005
+  assert.equal(topUpAmount(5n * e14), 10n * e14);
 });
 test("an invite expires at its deadline", () => {
   assert.equal(isExpired("0x3e8", 999), false);
