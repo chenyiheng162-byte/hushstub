@@ -2,7 +2,7 @@
 
 **One line:** Pay privately. Your payment receipt is your ticket.
 
-**Status: test demo on a local fork of BSC testnet. No public-network deployment yet** (a public self-deployment needs testnet BNB; see README, "Public BSC testnet").
+**Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the published site shows sample mode.
 
 ## Against the judging criteria
 
@@ -19,7 +19,8 @@
 - `npm run typecheck`, 15 unit tests and `npm run build`: passed.
 - `REHEARSE=1 npm run e2e`: all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 47 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
 - `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, plus the static sample mode.
-- Not run: `npm run deploy` against the public chain (and the command itself, only the deployment function it calls), camera scanning on a real camera, and the final compile step of `scripts/setup.sh` from a clean clone.
+- Public BSC testnet (24 December): `npm run deploy`, then `npm run e2e` with small amounts: all checks passed. Two earlier runs stopped at a later step because the test wallet ran out of tBNB.
+- Not run: camera scanning on a real camera, and the final compile step of `scripts/setup.sh` from a clean clone.
 
 ## Demo video
 
@@ -27,7 +28,7 @@
 
 ## Honest limits
 
-- Local fork, self-deployed unofficial contracts, mock ASP that approves everything, demo relayer and faucet.
+- Testnet or local fork only, self-deployed unofficial contracts, mock ASP that approves everything, demo relayer and faucet.
 - A demo pool gives no real anonymity. Tickets are bearer items. The used-ticket list is per browser.
 - Static hosting shows sample mode only (door check against recorded chain data).
 - Upstream contracts are BUSL-1.1: non-production use only.
