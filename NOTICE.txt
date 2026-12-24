@@ -3,3 +3,6 @@ This bundle also contains GPL-3.0 libraries used by @0xbow/privacy-pools-v2-sdk:
 snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves (https://www.gnu.org/licenses/gpl-3.0.txt).
 The build as distributed is therefore covered by the GPL-3.0.
 Source: https://github.com/chenyiheng162-byte/hushstub and the npm packages listed in its package-lock.json.
+
+web/src/replay/vkeys.json: Groth16 verification keys from 0xbow's Privacy Pools v2 circuits (GPL-3.0),
+https://github.com/0xbow-io/privacy-pools-v2-monorepo
