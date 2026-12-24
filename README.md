@@ -25,6 +25,8 @@ Open the [live page](https://chenyiheng162-byte.github.io/hushstub/) and press *
 
 **What the replay is not.** It signs and sends nothing. The transactions come from our own scripted run (24 December 2026) on a self-deployed, unofficial copy of v2. The mock ASP approves every deposit, and one key of ours is its signer, the relayer and the faucet, so the run shows the mechanism, not privacy from us. The list of tree leaves and the verification keys (from 0xbow's circuits) ship with the page; the leaves are checked against the root the pool logged, the keys against the bytecode of the verifiers the pool uses. Buying a ticket of your own needs your own deployment and mock ASP (below).
 
+**Official pool tab.** The page also reads 0xbow's official Privacy Pools v2 deployment on BNB Chain mainnet through public RPCs, checks that its verifier contracts hold the same circuit keys as our demo pool, verifies the proof of a real private transfer there (not ours), and makes the door's lookup against that pool. It only reads. Hushstub has not sold a ticket on the official pool. `scripts/official-check.ts` drives this tab in headless Chrome.
+
 ## Run it
 
 Needs Node 22+, git and curl (developed on macOS arm64, Node 26).

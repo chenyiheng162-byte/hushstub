@@ -1,7 +1,8 @@
 // The "Replay" tab: walks a real public-testnet round step by step. Nothing is signed or sent.
 import { groth16 } from "snarkjs";
-import { createPublicClient, encodeAbiParameters, fallback, http, keccak256, parseAbi, parseAbiParameters } from "viem";
+import { createPublicClient, fallback, http } from "viem";
 import deployment from "../../../deployment.chain97.json";
+import { fetchTx, POOL_ABI, soon, verifierCode } from "../chain.ts";
 import { RPCS } from "../live.ts";
 import { poseidon } from "../pool.ts";
 import { COMMITMENTS_ABI, type DoorList, type Hex, type Ticket } from "../ticket.ts";
@@ -14,21 +15,6 @@ const client = createPublicClient({ transport: fallback(RPCS.map((url) => http(u
 const el = (tag: string, text = "", cls = "") => Object.assign(document.createElement(tag), { textContent: text, className: cls });
 const link = (href: string, text: string) => Object.assign(el("a", text) as HTMLAnchorElement, { href, target: "_blank", rel: "noreferrer" });
 
-/** Free RPCs sometimes hang instead of failing. A visitor waits this long at most, then gets the labelled saved copy. */
-const PATIENCE = 12_000;
-const soon = <T>(job: Promise<T>) => new Promise<T>((ok, no) => {
-  const timer = setTimeout(() => no(new Error("public RPC did not answer in time")), PATIENCE);
-  job.then(ok, no).finally(() => clearTimeout(timer));
-});
-
-async function fetchTx(hash: Hex): Promise<TxRecord> {
-  const [tx, receipt] = await Promise.all([client.getTransaction({ hash }), client.getTransactionReceipt({ hash })]);
-  const block = await client.getBlock({ blockNumber: receipt.blockNumber });
-  return { hash, from: tx.from, to: tx.to!, value: String(tx.value), input: tx.input, status: receipt.status,
-    blockNumber: Number(receipt.blockNumber), timestamp: Number(block.timestamp),
-    logs: receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data })) };
-}
-
 /** Every transaction fresh from a public RPC; the saved copy only where that fails, and the page says which. */
 async function load(door: DoorList, ticket: Ticket) {
   const saved = (await (await fetch("./replay.json")).json()) as { records: Record<TxName, TxRecord>; leaves: string[] };
@@ -36,34 +22,18 @@ async function load(door: DoorList, ticket: Ticket) {
   const recorded = new Set<TxName>();
   const tx = {} as Record<TxName, TxRecord>;
   await Promise.all(ALL_TXS.map(async (name) => {
-    const live = onChain ? await soon(fetchTx(TXS[name])).catch(() => undefined) : undefined;
+    const live = onChain ? await soon(fetchTx(client, TXS[name])).catch(() => undefined) : undefined;
     if (!live) recorded.add(name);
     tx[name] = live ?? saved.records[name];
   }));
   const pool = deployment.poolAddress as Hex;
-  const abi = parseAbi([
-    "struct Verifier { address addr; bytes4 selector; }",
-    "function spentNullifiers(uint256) view returns (uint256)",
-    "function depositVerifier() view returns (address)",
-    "function verifiers(bytes32) view returns (Verifier)",
-  ]);
-  const verifierCode = async (circuit: string) => {
-    let address: Hex;
-    if (circuit === "deposit") address = await client.readContract({ address: pool, abi, functionName: "depositVerifier" });
-    else {
-      const [n, m] = circuit.replace("transact_", "").split("x").map(BigInt);
-      const key = keccak256(encodeAbiParameters(parseAbiParameters("uint256, uint256"), [n, m]));
-      address = (await client.readContract({ address: pool, abi, functionName: "verifiers", args: [key] })).addr;
-    }
-    return (await client.getCode({ address })) ?? "0x";
-  };
   const round: Round = {
     tx, door, ticket, leaves: saved.leaves.map(BigInt), hash: await poseidon(),
     groth16: (vkey, signals, proof) => groth16.verify(vkey as never, signals, proof as never),
     chain: onChain ? {
       commitments: (c) => soon(client.readContract({ address: pool, abi: COMMITMENTS_ABI, functionName: "commitments", args: [c] })),
-      spentNullifiers: (n) => soon(client.readContract({ address: pool, abi, functionName: "spentNullifiers", args: [n] })),
-      verifierCode: (circuit) => soon(verifierCode(circuit)),
+      spentNullifiers: (n) => soon(client.readContract({ address: pool, abi: POOL_ABI, functionName: "spentNullifiers", args: [n] })),
+      verifierCode: (circuit) => soon(verifierCode(client, pool, circuit)),
     } : undefined,
   };
   return { round, recorded };

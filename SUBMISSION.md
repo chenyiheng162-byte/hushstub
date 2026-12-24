@@ -24,8 +24,9 @@
 
 ## What was actually run (2026-12-23 to 24)
 
-- `npm run typecheck`, 33 tests (18 on the replay, against saved testnet transactions) and `npm run build`: passed.
+- `npm run typecheck`, 40 tests (18 on the replay, against saved testnet transactions; 7 on the official pool, against a saved mainnet transaction) and `npm run build`: passed.
 - `scripts/replay-check.ts`: the built page in headless Chrome, all replay steps passed against public RPCs; with the RPCs blocked, or accepting requests and never answering, it fell back to the saved copy and marked chain reads "not checked".
+- `scripts/official-check.ts`: the "Official pool" tab in headless Chrome against BNB Chain mainnet, all 12 checks passed; with the RPCs blocked or silent it marked the 9 chain reads "not checked". Read-only.
 - `REHEARSE=1 npm run e2e`: all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 49 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
 - `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, the live testnet read on the built static page, plus the static sample mode (re-recorded 24 December).
 - `scripts/setup.sh` from a clean clone: passed, followed by the typecheck, tests, build, rehearsal and recording above.

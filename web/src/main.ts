@@ -1,5 +1,6 @@
 import jsQR from "jsqr";
-import { liveLookup, readPayment } from "./live.ts";
+import { chainOf, liveLookup, readPayment } from "./live.ts";
+import { mountOfficial } from "./official/ui.ts";
 import { mountReplay } from "./replay/ui.ts";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
@@ -43,6 +44,7 @@ async function busy(statusId: string, button: HTMLElement, job: (say: (s: string
 const show = (tab: string) => {
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === tab));
   document.querySelectorAll<HTMLElement>("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  $("banner").hidden = tab === "official"; // it describes our own testnet pool
   if (tab === "door") describeDoor();
   else stopCamera();
 };
@@ -207,8 +209,12 @@ function doorList(): DoorList | undefined {
 }
 function describeDoor() {
   const d = doorList();
-  $("d-event").textContent = d ? `${d.event}: ${d.seats.length} seats at ${formatEther(BigInt(d.price))} tBNB` : "No door list yet. Issue seats on the Host tab.";
+  $("d-event").textContent = d ? `${d.event}: ${d.seats.length} seats at ${formatEther(BigInt(d.price))} ${d.chainId === 56 ? "BNB, real money on the official pool" : "tBNB"}` : "No door list yet. Issue seats on the Host tab.";
 }
+field("d-list").oninput = () => {
+  clearVerdict();
+  try { describeDoor(); } catch { $("d-event").textContent = "That is not a door list."; }
+};
 /** Reads a QR code from anything drawable: a saved image or a camera frame. */
 function readQr(source: CanvasImageSource, width: number, height: number): string | undefined {
   const scale = Math.min(1, 1000 / Math.max(width, height));
@@ -279,6 +285,7 @@ $("d-check").onclick = async () => {
     if (!door) throw new Error("No door list loaded");
     // With a stack, the lookup is pinned to the deployment this page was configured for.
     if (cfg && door.poolVault.toLowerCase() !== cfg.poolAddress.toLowerCase()) throw new Error("Door list is for another pool");
+    if (!cfg && sample!.payment && door.chainId !== chainOf(door.poolVault)) throw new Error("Door list names the wrong chain for this pool");
     const ticket = parseTicket(field("d-ticket").value);
     const lookup: CommitmentLookup = cfg ? chainLookup(cfg) : sample!.payment ? liveLookup : async (_p, c) => BigInt(sample!.commitments?.[c.toString()] ?? 0);
     const used = new Set<string>(cfg ? load<string[]>(`used-${door.poolVault}`) ?? [] : sampleUsed);
@@ -317,6 +324,8 @@ async function linkChapters() {
     $(tab).querySelector(".card")!.prepend(note);
   }
 }
+
+mountOfficial($("official"));
 
 // ---- start: live stack if present, otherwise the labelled recorded sample
 async function start() {

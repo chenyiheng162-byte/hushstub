@@ -23,12 +23,12 @@ export interface Step {
   run(r: Round): Promise<Result[]>;
 }
 
-const check = (name: string, ok: boolean, detail?: string): Result => ({ name, status: ok ? "pass" : "fail", detail });
+export const check = (name: string, ok: boolean, detail?: string): Result => ({ name, status: ok ? "pass" : "fail", detail });
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const vkey = (name: string) => (vkeys as Record<string, unknown>)[name];
 const short = (v: bigint | string) => `0x${BigInt(v).toString(16).padStart(64, "0").slice(0, 12)}…`;
 
-async function read(name: string, call: (() => Promise<boolean>) | undefined): Promise<Result> {
+export async function read(name: string, call: (() => Promise<boolean>) | undefined): Promise<Result> {
   if (!call) return { name, status: "skip", detail: "no public RPC reachable" };
   try { return check(name, await call()); }
   catch { return { name, status: "skip", detail: "public RPC did not answer" }; }

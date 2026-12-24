@@ -2,6 +2,8 @@
 // No backend, no wallet, no key.
 import { createPublicClient, fallback, formatEther, http, parseAbi, parseEther, parseEventLogs } from "viem";
 import deployment from "../../deployment.chain97.json";
+import { mainnet } from "./official/chain.ts";
+import { OFFICIAL } from "./official/checks.ts";
 import { COMMITMENTS_ABI, type CommitmentLookup, type Hex } from "./ticket.ts";
 
 /** Independent public endpoints that allow browser reads; the next one is used when one fails. */
@@ -11,10 +13,16 @@ export const PAYMENT: Hex = "0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2f
 const PRICE = parseEther("0.0002");
 const client = createPublicClient({ transport: fallback(RPCS.map((url) => http(url, { timeout: 8000, retryCount: 1 }))) });
 
-/** The door's lookup, straight from the public chain and pinned to our own deployment. */
+/** The chain each pool this page can read lives on. A door list naming any other pair is refused, so test money never passes as BNB. */
+export function chainOf(pool: string): number {
+  if (pool.toLowerCase() === OFFICIAL.poolVault.toLowerCase()) return OFFICIAL.chainId;
+  if (pool.toLowerCase() === deployment.poolAddress.toLowerCase()) return 97; // deployment.chain97.json
+  throw new Error("Door list is for another pool");
+}
+/** The door's lookup, straight from the public chain: our own testnet pool or the official mainnet one, no other. */
 export const liveLookup: CommitmentLookup = async (pool, c) => {
-  if (pool.toLowerCase() !== deployment.poolAddress.toLowerCase()) throw new Error("Door list is for another pool");
-  return client.readContract({ address: pool, abi: COMMITMENTS_ABI, functionName: "commitments", args: [c] });
+  const from = chainOf(pool) === OFFICIAL.chainId ? mainnet : client;
+  return from.readContract({ address: pool, abi: COMMITMENTS_ABI, functionName: "commitments", args: [c] });
 };
 const EVENTS = parseAbi([
   "event Transacted(uint256[] outputCommitments, uint256[] nullifierHashes, address indexed asset, uint256 withdrawnValue, address indexed caller)",

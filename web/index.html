@@ -11,6 +11,7 @@
   <div><h1>Hushstub</h1><p>Pay privately. Your payment receipt is your ticket.</p></div>
   <nav>
     <button data-tab="replay" hidden>Replay a real round</button><button data-tab="host">1. Host</button><button data-tab="guest">2. Guest</button><button data-tab="door">3. Door</button>
+    <button data-tab="official">Official pool</button>
   </nav>
 </header>
 <div id="banner">Test demo only: local fork of BSC testnet, self-deployed (unofficial) Privacy Pools v2, mock ASP, no real funds. The anonymity set is just this demo.</div>
@@ -76,6 +77,32 @@
       <h2>Verdict</h2>
       <div id="d-verdict" class="verdict">Waiting</div>
       <ul id="d-checks" class="checks"></ul>
+    </div>
+  </section>
+  <section id="official">
+    <div class="card intro">
+      <h2>The same door, on the official pool</h2>
+      <p>0xbow runs Privacy Pools v2 on BNB Chain mainnet with real money. Hushstub has sold no ticket there. This tab shows that the pool runs the circuits our tickets use and answers the one question our door asks. It only reads: no wallet, no cost.</p>
+      <div class="row"><button id="of-read" class="primary">Read the official pool</button><span id="of-status" class="status"></span></div>
+    </div>
+    <div class="card">
+      <h2>The pool</h2>
+      <p id="of-links" class="txs"></p>
+      <p id="of-now" class="hint"></p>
+      <ul id="of-pool" class="checks"></ul>
+    </div>
+    <div class="card">
+      <h2>A real transfer in it<span id="of-badge" class="badge"></span></h2>
+      <p>A stranger's private transfer from 23 December 2026, submitted by 0xbow's relayer. We do not know who paid whom, and the chain does not say.</p>
+      <p id="of-tx" class="txs"></p>
+      <dl id="of-seen" class="bounds"></dl>
+      <ul id="of-payment" class="checks"></ul>
+    </div>
+    <div class="card">
+      <h2>The door's question</h2>
+      <p>To admit someone, the door asks the pool whether the ticket's commitment is there.</p>
+      <ul id="of-door" class="checks"></ul>
+      <p class="hint">On this page the Door tab also accepts a door list for the official pool. Selling a ticket there takes real BNB, a deposit approved by 0xbow, and its relayer. We have not done that.</p>
     </div>
   </section>
 </main>
