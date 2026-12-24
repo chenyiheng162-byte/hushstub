@@ -1,5 +1,6 @@
 import jsQR from "jsqr";
 import { liveLookup, readPayment } from "./live.ts";
+import { mountReplay } from "./replay/ui.ts";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
@@ -330,7 +331,7 @@ async function start() {
   } catch {
     sample = await (await fetch("./sample.json")).json();
     $("banner").textContent = sample!.payment
-      ? "Test demo, no real money: the door below checks a real ticket against public BSC testnet, live. Self-deployed (unofficial) Privacy Pools v2, mock ASP. Selling and paying need the local stack."
+      ? "Test demo, no real money. This page replays and checks a real round on public BSC testnet; selling and paying need the local stack. Self-deployed (unofficial) Privacy Pools v2, mock ASP."
       : "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";
     if (sample!.payment) $<HTMLAnchorElement>("sc-link").href = `https://testnet.bscscan.com/tx/${sample!.payment}`;
     await linkChapters().catch(console.error);
@@ -343,7 +344,10 @@ async function start() {
     field("d-ticket").value = JSON.stringify(sample!.tickets.genuine);
     $("d-intro").hidden = false;
     $("showcase").hidden = false;
-    show("door");
+    document.querySelector<HTMLElement>('nav button[data-tab="replay"]')!.hidden = false;
+    // The replay needs the real testnet ticket; an older fork-recorded sample has none.
+    if (sample!.payment) mountReplay($("replay"), sample!.door, sample!.tickets.genuine);
+    show(sample!.payment ? "replay" : "door");
   }
   document.body.dataset.ready = "1";
 }

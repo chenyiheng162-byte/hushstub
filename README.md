@@ -14,6 +14,17 @@ Ticketing for paid meetups and workshops on Privacy Pools v2. The payment transa
 
 > **Test demo.** By default it runs on a local fork of BSC testnet (chain 97); the same flow has also run on [public BSC testnet](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d). Both use a self-deployed, unofficial copy of Privacy Pools v2 and 0xbow's **mock ASP** (it approves everything). No real funds. AI-assisted build.
 
+## Try it without a wallet
+
+Open the [live page](https://chenyiheng162-byte.github.io/hushstub/) and press **Walk through the round**. It replays one real round from public BSC testnet: your browser fetches each transaction from a public RPC (and says so when it has to use the saved copy), then
+
+- verifies the Groth16 proofs of the deposit, the private payment, the cash-out and a two-ticket withdrawal,
+- recomputes the context hash that binds each proof to its processor and encrypted notes,
+- rebuilds the pool's state tree from its leaves and compares the root with the one the pool logged,
+- checks the ticket the way the door does, and lets you try four ways to cheat.
+
+**What the replay is not.** It signs and sends nothing. The transactions come from our own scripted run (24 December 2026) on a self-deployed, unofficial copy of v2. The mock ASP approves every deposit, and one key of ours is its signer, the relayer and the faucet, so the run shows the mechanism, not privacy from us. The list of tree leaves and the verification keys (from 0xbow's circuits) ship with the page. Buying a ticket of your own needs your own deployment and mock ASP (below).
+
 ## Run it
 
 Needs Node 22+, git and curl (developed on macOS arm64, Node 26).
@@ -28,7 +39,8 @@ Open the page, then: **Host** issues seats and copies an invite; **Guest** paste
 
 ```sh
 npm ci               # once, if you have not run setup.sh
-npm test             # ticket verification unit tests (no network, no setup.sh needed)
+npm test             # ticket checks, plus every replay step on the saved testnet transactions (no network, no setup.sh needed)
+npm run build && npx tsx scripts/replay-check.ts   # the published page in headless Chrome: live RPC, then RPC blocked
 npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, same seat paid twice, cash out
 REHEARSE=1 npm run e2e   # the same through the public-testnet code path (signed deployment), still on a local fork
 npm run record       # re-record the demo video (needs Google Chrome and macOS arm64, or set FFMPEG/CHROME)
@@ -92,14 +104,14 @@ Invites and the door list are private data. Never publish payment requests with 
 - The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
 - In-app keys live in `localStorage`. Test use only.
 - The local stack downloads circuit files from 0xbow's repository on first use, caches them in `stack/.run/`, and serves them to the SDK, which checks them against its pinned hashes.
-- A static deployment of `web/dist` cannot create or pay anything. Its door checks a ticket bought on public BSC testnet (the one in the video) and looks it up on that chain, live, through public RPCs. The ticket and door list there are published test data.
+- A static deployment of `web/dist` cannot create or pay anything. It replays the round described above, and its door checks the ticket bought in it (the one in the video) through public RPCs. The ticket and door list there are published test data.
 
 ## Layout
 
-`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/live.ts` public-testnet read for the static page · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `stack/rehearse.ts` testnet mode on a local fork · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
+`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/live.ts` public-testnet read for the static page · `web/src/replay/` the walkthrough (`verify.ts`, `steps.ts`, `ui.ts`; `scripts/replay-data.ts` saves the copy) · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `stack/rehearse.ts` testnet mode on a local fork · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
 
 ## Licences
 
 This repository: MIT, except `contracts/DeployHushstub.s.sol` (BUSL-1.1). Upstream, fetched by `setup.sh` and not redistributed: Privacy Pools v2 contracts (BUSL-1.1; non-production use only here), circuits (GPL-3.0), SDK and mock ASP (MIT).
 
-The built web app (`web/dist`) bundles GPL-3.0 libraries that the SDK depends on (snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves). If you distribute the build, it is covered by the GPL-3.0; the corresponding source is this repository plus those npm packages at the versions in `package-lock.json`.
+The built web app (`web/dist`) bundles GPL-3.0 libraries that the SDK depends on (snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves). If you distribute the build, it is covered by the GPL-3.0; the corresponding source is this repository plus those npm packages at the versions in `package-lock.json`. `web/src/replay/vkeys.json` holds verification keys from the upstream circuits (GPL-3.0).

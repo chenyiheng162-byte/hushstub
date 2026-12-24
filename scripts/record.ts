@@ -193,6 +193,7 @@ try {
     }
     await page.goto("http://127.0.0.1:8795/");
     await page.waitForSelector("body[data-ready]");
+    await tab("door");
     await page.evaluate(() => document.getElementById("sc-video")!.remove());
     await caption(testnet ? "The published page has no backend. It reads that same payment from a public RPC, live."
       : "The same flow also ran on public BSC testnet (chain 97). This reads that payment from the chain, live.", 2500);
@@ -202,6 +203,7 @@ try {
     await shot("testnet");
     if ((await page.locator("#sc-out").textContent())!.startsWith("Failed")) throw new Error("testnet read failed");
     if (testnet) {
+      await tab("door");
       await page.locator("#d-check").scrollIntoViewIfNeeded();
       await page.click("#d-check");
       await until("#d-verdict", "ADMIT");
@@ -224,6 +226,7 @@ try {
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:8795/");
     await p.waitForSelector("body[data-ready]");
+    await p.click('nav button[data-tab="door"]');
     for (const [name, want] of [["genuine", "ADMIT"], ["rehashed fake", "REJECT"]]) {
       await p.click(`text=Sample: ${name}`);
       await p.click("#d-check");

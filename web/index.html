@@ -9,26 +9,22 @@
 <header>
   <div><h1>Hushstub</h1><p>Pay privately. Your payment receipt is your ticket.</p></div>
   <nav>
-    <button data-tab="host">1. Host</button><button data-tab="guest">2. Guest</button><button data-tab="door">3. Door</button>
+    <button data-tab="replay" hidden>Replay a real round</button><button data-tab="host">1. Host</button><button data-tab="guest">2. Guest</button><button data-tab="door">3. Door</button>
   </nav>
 </header>
 <div id="banner">Test demo only: local fork of BSC testnet, self-deployed (unofficial) Privacy Pools v2, mock ASP, no real funds. The anonymity set is just this demo.</div>
-<div id="showcase" hidden>
-  <div class="card">
-    <h2>The problem</h2>
-    <p>Charge for a meetup by plain transfer and the organiser learns every buyer's wallet, while anyone can read who paid whom and how much. Hushstub takes the payment through Privacy Pools v2 and turns the payment receipt into the ticket.</p>
-    <video id="sc-video" controls preload="metadata" src="./hushstub-demo.mp4"></video>
-    <p class="hint"><a href="https://github.com/chenyiheng162-byte/hushstub">Code, setup and limits on GitHub</a>. Deposits and cash-outs stay public, and a demo pool gives no real anonymity.</p>
-  </div>
-  <div class="card">
-    <h2>A real payment on public BSC testnet</h2>
-    <p class="hint">Your browser reads it from a public RPC right now. Self-deployed, unofficial Privacy Pools v2 with a mock ASP; no real money.</p>
-    <button id="sc-read" class="primary">Read it from the chain</button>
-    <pre id="sc-out"></pre>
-    <p class="hint"><a id="sc-link" href="https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d">Open the same transaction on BscScan</a></p>
-  </div>
-</div>
 <main>
+  <section id="replay">
+    <div class="card intro">
+      <h2>One private ticket, sold and checked. No wallet needed.</h2>
+      <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. Walk through a real round: your browser fetches each transaction from public BSC testnet, verifies the zero-knowledge proofs and rebuilds the pool's tree itself.</p>
+      <dl class="bounds">
+        <dt>Real</dt><dd>Transactions on public BSC testnet from our own scripted run on 24 December 2026.</dd>
+        <dt>Replay</dt><dd>This page signs and sends nothing; you are not buying a ticket. The list of tree leaves and the verification keys (from 0xbow's circuits) ship with the page.</dd>
+        <dt>Ours, not official</dt><dd>A self-deployed copy of v2 with 0xbow's mock ASP, which approves every deposit. One key of ours is the mock ASP, the relayer and the faucet, and there is no real anonymity set. No real money.</dd>
+      </dl>
+    </div>
+  </section>
   <section id="host">
     <div class="card">
       <h2>Create an event</h2>
@@ -79,6 +75,21 @@
     </div>
   </section>
 </main>
+<div id="showcase" hidden>
+  <div class="card">
+    <h2>The problem</h2>
+    <p>Charge for a meetup by plain transfer and the organiser learns every buyer's wallet, while anyone can read who paid whom and how much. Hushstub takes the payment through Privacy Pools v2 and turns the payment receipt into the ticket.</p>
+    <video id="sc-video" controls preload="metadata" src="./hushstub-demo.mp4"></video>
+    <p class="hint"><a href="https://github.com/chenyiheng162-byte/hushstub">Code, setup and limits on GitHub</a>. Deposits and cash-outs stay public, and a demo pool gives no real anonymity.</p>
+  </div>
+  <div class="card">
+    <h2>A real payment on public BSC testnet</h2>
+    <p class="hint">Your browser reads it from a public RPC right now. Self-deployed, unofficial Privacy Pools v2 with a mock ASP; no real money.</p>
+    <button id="sc-read" class="primary">Read it from the chain</button>
+    <pre id="sc-out"></pre>
+    <p class="hint"><a id="sc-link" href="https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d">Open the same transaction on BscScan</a></p>
+  </div>
+</div>
 <footer>AI-assisted hackathon build. Built on 0xbow Privacy Pools v2 SDK 1.1.0.</footer>
 <script type="module" src="./src/main.ts"></script>
 </body>
