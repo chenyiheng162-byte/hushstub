@@ -24,7 +24,7 @@ export async function deployContracts({ rpcUrl, sender, key }: { rpcUrl: string;
   const forge = process.env.FORGE ?? join(root, "node_modules/.bin/forge");
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const deploymentBlock = Number(await pub.getBlockNumber());
-  const args = ["script", "script/DeployDoorstub.s.sol", "--sig", key ? "runWithKey()" : "runDoorstub()",
+  const args = ["script", "script/DeployHushstub.s.sol", "--sig", key ? "runWithKey()" : "runHushstub()",
     "--rpc-url", rpcUrl, ...(key ? [] : ["--unlocked", "--sender", sender!]), "--broadcast", "--slow"];
   const out = await new Promise<string>((res, rej) => {
     const p = spawn(forge, args, { cwd: contracts, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(key ? { DEPLOYER_KEY: key } : {}) } });

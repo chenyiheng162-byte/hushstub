@@ -15,7 +15,7 @@ npm ci --no-audit --no-fund
 npm rebuild @foundry-rs/forge @foundry-rs/anvil --ignore-scripts=false >/dev/null
 C=upstream/packages/contracts
 # Install into a directory of our own: running npm inside the upstream package would also pull its whole dev toolchain.
-D=$PWD/upstream/.doorstub-deps
+D=$PWD/upstream/.hushstub-deps
 mkdir -p "$D" && [ -f "$D/package.json" ] || echo '{"private":true}' > "$D/package.json"
 npm install --prefix "$D" --no-audit --no-fund --legacy-peer-deps \
   @openzeppelin/contracts@5.4.0 @openzeppelin/contracts-upgradeable@5.4.0 @zk-kit/lean-imt.sol@2.0.1 \
@@ -36,7 +36,7 @@ printf '%s\n' 'forge-std/=node_modules/forge-std/src/' 'abstracts/=src/abstracts
   '@lean-imt/=node_modules/@zk-kit/lean-imt-src/' 'lean-imt/=node_modules/@zk-kit/lean-imt-src/' \
   'poseidon-solidity/=node_modules/poseidon-solidity/' 'solady/=node_modules/solady/' 'verifiers/=../circuits/build/' \
   '@safe-smart-account/=node_modules/@safe-global/safe-contracts/contracts/' > $C/remappings.txt
-cp contracts/DeployDoorstub.s.sol $C/script/
+cp contracts/DeployHushstub.s.sol $C/script/
 rm -rf stack/mock-asp && cp -R upstream/packages/mock-asp/src stack/mock-asp && cp upstream/packages/mock-asp/LICENSE stack/mock-asp/ 2>/dev/null || true
-(cd $C && ../../../node_modules/.bin/forge build script/DeployDoorstub.s.sol)
+(cd $C && ../../../node_modules/.bin/forge build script/DeployHushstub.s.sol)
 echo "done: npm run build && npm run stack"

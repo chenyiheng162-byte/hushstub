@@ -10,21 +10,21 @@ import {IEntrypoint} from 'interfaces/IEntrypoint.sol';
 import {Constants} from 'src/utils/Constants.sol';
 import {ENTRYPOINT_MANAGER_ROLE, POSTMAN_ROLE} from 'src/utils/RolesConstants.sol';
 
-contract DeployDoorstub is Deploy {
+contract DeployHushstub is Deploy {
   /// Fork: the sender is an account anvil impersonates.
-  function runDoorstub() external {
+  function runHushstub() external {
     vm.startBroadcast();
-    _doorstub(msg.sender);
+    _hushstub(msg.sender);
   }
 
   /// Public testnet: the throwaway key comes from the environment, never from the command line.
   function runWithKey() external {
     uint256 key = vm.envUint('DEPLOYER_KEY');
     vm.startBroadcast(key);
-    _doorstub(vm.addr(key));
+    _hushstub(vm.addr(key));
   }
 
-  function _doorstub(address me) internal {
+  function _hushstub(address me) internal {
     require(block.chainid == 97 || block.chainid == 31_337, 'testnet only');
     SystemConfig memory c = SystemConfig({
       defaultAdmin: me,

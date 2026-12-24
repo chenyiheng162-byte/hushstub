@@ -1,6 +1,6 @@
 // One-time public deployment to BSC testnet (chain 97), with a throwaway key kept outside this repository.
-//   npm run deploy -- keygen ~/.config/doorstub/deployer.key      (prints the address to fund with tBNB)
-//   npm run deploy -- send ~/.config/doorstub/deployer.key        (deploys, writes deployment.chain97.json)
+//   npm run deploy -- keygen ~/.config/hushstub/deployer.key      (prints the address to fund with tBNB)
+//   npm run deploy -- send ~/.config/hushstub/deployer.key        (deploys, writes deployment.chain97.json)
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

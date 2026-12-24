@@ -27,7 +27,7 @@ async function rehearsal(port: number): Promise<{ opts: StackOptions; stop: () =
   for (let i = 0; ; i++) try { await pub.getBlockNumber(); break; } catch (e) { if (i > 100) throw e; await new Promise((r) => setTimeout(r, 300)); }
   const key = generatePrivateKey();
   await pub.request({ method: "anvil_setBalance", params: [privateKeyToAccount(key).address, toHex(parseEther("1"))] } as never);
-  const dir = mkdtempSync(join(tmpdir(), "doorstub-"));
+  const dir = mkdtempSync(join(tmpdir(), "hushstub-"));
   const keyFile = join(dir, "key");
   writeFileSync(keyFile, key, { mode: 0o600 });
   process.once("exit", () => rmSync(dir, { recursive: true, force: true }));

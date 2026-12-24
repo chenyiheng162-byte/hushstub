@@ -24,7 +24,7 @@ const FIELDS = ["noteAddressHash", "tokenId", "value", "label", "commitment"] as
 
 export function parseTicket(text: string): Ticket {
   const t = JSON.parse(text) as Ticket;
-  if (!t || t.v !== 1 || !Number.isInteger(t.seat) || !Number.isInteger(t.chainId)) throw new Error("not a Doorstub ticket");
+  if (!t || t.v !== 1 || !Number.isInteger(t.seat) || !Number.isInteger(t.chainId)) throw new Error("not a Hushstub ticket");
   for (const k of FIELDS) if (typeof t[k] !== "string" || !/^(0x[0-9a-fA-F]{1,64}|\d{1,78})$/.test(t[k])) throw new Error(`bad field: ${k}`);
   return t;
 }

@@ -1,4 +1,4 @@
-# Doorstub
+# Hushstub
 
 **Pay privately. Your payment receipt is your ticket.**
 
@@ -31,11 +31,11 @@ npm run record       # re-record the demo video (needs Google Chrome and macOS a
 The code path exists and is meant to need only tBNB:
 
 ```sh
-npm run deploy -- keygen ~/.config/doorstub/deployer.key   # throwaway key, outside the repo; fund the printed address (0.3 tBNB should be enough; not measured on the public chain)
-npm run deploy -- send ~/.config/doorstub/deployer.key     # writes deployment.chain97.json
+npm run deploy -- keygen ~/.config/hushstub/deployer.key   # throwaway key, outside the repo; fund the printed address (0.3 tBNB should be enough; not measured on the public chain)
+npm run deploy -- send ~/.config/hushstub/deployer.key     # writes deployment.chain97.json
 npm run build
-DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/doorstub/deployer.key npm run stack
-DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/doorstub/deployer.key npm run e2e   # prints the payment transaction
+DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key npm run stack
+DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key npm run e2e   # prints the payment transaction
 ```
 
 The app still runs on your machine (127.0.0.1); that one key is the mock ASP's signer, the relayer and the faucet (at most 0.2 tBNB per top-up).
@@ -88,4 +88,4 @@ Invites and the door list are private data. Never publish payment requests with 
 
 ## Licences
 
-This repository: MIT, except `contracts/DeployDoorstub.s.sol` (BUSL-1.1). Upstream, fetched by `setup.sh` and not redistributed: Privacy Pools v2 contracts (BUSL-1.1; non-production use only here), circuits (GPL-3.0), SDK and mock ASP (MIT).
+This repository: MIT, except `contracts/DeployHushstub.s.sol` (BUSL-1.1). Upstream, fetched by `setup.sh` and not redistributed: Privacy Pools v2 contracts (BUSL-1.1; non-production use only here), circuits (GPL-3.0), SDK and mock ASP (MIT).

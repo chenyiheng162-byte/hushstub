@@ -36,7 +36,7 @@ const t0 = Date.now();
 // Any ffmpeg with libx264 works (FFMPEG=/path); the default is the npm-packaged macOS arm64 build.
 const ffmpeg = process.env.FFMPEG ?? new URL("../node_modules/@ffmpeg-installer/darwin-arm64/ffmpeg", import.meta.url).pathname;
 const enc = spawn(ffmpeg, ["-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "5", "-i", "pipe:0",
-  "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", `${out}doorstub-demo.mp4`], { stdio: ["pipe", "ignore", "inherit"] });
+  "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", `${out}hushstub-demo.mp4`], { stdio: ["pipe", "ignore", "inherit"] });
 let waiting = false, filming = true, frames = 0;
 const film = async () => {
   while (filming) {
@@ -85,7 +85,7 @@ try {
     const d = document.body.appendChild(Object.assign(document.createElement("div"), { id: "hook" }));
     d.style.cssText = "position:fixed;inset:0;background:#0b0d10;color:#fff;z-index:98;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:0 120px;font:600 30px/1.5 system-ui";
     for (const [color, text] of [["#e5484d", "Direct transfer: the organiser sees your wallet, and everyone can read who paid how much."],
-      ["#46a758", "Doorstub: the payment transaction names no buyer, organiser or amount. Your receipt is your ticket."]]) {
+      ["#46a758", "Hushstub: the payment transaction names no buyer, organiser or amount. Your receipt is your ticket."]]) {
       const p = d.appendChild(Object.assign(document.createElement("p"), { textContent: text }));
       p.style.cssText = `border-left:8px solid ${color};padding-left:20px;margin:0`;
     }
@@ -146,7 +146,7 @@ try {
   await slow(() => until("#ev-status", /Withdrew|Failed/));
   await caption("The host withdraws. That step is public, but it does not point to the guest.", 4500);
   await caption("Limits: tickets are bearer copies (first scan wins), and a demo pool gives no real anonymity.", 5000);
-  await caption("Doorstub. Built on the Privacy Pools v2 SDK. AI-assisted hackathon build.", 4000);
+  await caption("Hushstub. Built on the Privacy Pools v2 SDK. AI-assisted hackathon build.", 4000);
   ok = !(await page.locator(".status").allTextContents()).some((t) => t.startsWith("Failed"));
 } finally {
   await shot("last").catch(() => {});

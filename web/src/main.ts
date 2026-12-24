@@ -7,8 +7,8 @@ import { isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTic
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
-const load = <T>(k: string): T | undefined => { const v = localStorage.getItem(`doorstub:${k}`); return v ? (JSON.parse(v) as T) : undefined; };
-const save = (k: string, v: unknown) => localStorage.setItem(`doorstub:${k}`, JSON.stringify(v));
+const load = <T>(k: string): T | undefined => { const v = localStorage.getItem(`hushstub:${k}`); return v ? (JSON.parse(v) as T) : undefined; };
+const save = (k: string, v: unknown) => localStorage.setItem(`hushstub:${k}`, JSON.stringify(v));
 const el = (tag: string, text = "", cls = "") => Object.assign(document.createElement(tag), { textContent: text, className: cls });
 const b64 = { enc: (v: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(v)))), dec: <T>(s: string) => JSON.parse(decodeURIComponent(escape(atob(s)))) as T };
 
@@ -22,7 +22,7 @@ function session(role: "host" | "guest") {
   if (!s) {
     const id = load<Identity>(key) ?? newIdentity();
     save(key, id);
-    sessions.set(key, (s = openSession(cfg!, id, `doorstub-${key}`)));
+    sessions.set(key, (s = openSession(cfg!, id, `hushstub-${key}`)));
   }
   return s;
 }
@@ -129,8 +129,8 @@ $("ev-door").onclick = (e) => {
 };
 $("ev-backup").onclick = () => {
   // Losing this data can make received notes unspendable, so the host can export it.
-  const data = Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("doorstub")).map((k) => [k, localStorage.getItem(k)]));
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([JSON.stringify(data)])), download: "doorstub-backup.json" });
+  const data = Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("hushstub")).map((k) => [k, localStorage.getItem(k)]));
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([JSON.stringify(data)])), download: "hushstub-backup.json" });
   a.click();
 };
 
@@ -260,7 +260,7 @@ $("d-camera").onclick = async () => {
 };
 $("d-reset").onclick = () => {
   const d = doorList();
-  if (d) localStorage.removeItem(`doorstub:used-${d.poolVault}`);
+  if (d) localStorage.removeItem(`hushstub:used-${d.poolVault}`);
   clearVerdict();
 };
 
