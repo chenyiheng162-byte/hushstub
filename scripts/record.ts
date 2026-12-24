@@ -7,6 +7,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { createServer as serveHttp } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { startStack } from "../stack/stack.ts";
+import { poseidon } from "../web/src/pool.ts";
+import { commitmentOf } from "../web/src/ticket.ts";
 
 const out = new URL("../demo/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
@@ -79,8 +81,17 @@ try {
   await page.goto(stack.cfg.base);
   await page.waitForSelector("body[data-ready]", { timeout: 120_000 });
   filmed = film();
-  await caption("Doorstub: pay privately, your payment receipt is your ticket.", 4000);
-  await caption("Everything here is a test: local fork of BSC testnet, self-deployed Privacy Pools v2, mock ASP, no real money.", 5000);
+  await page.evaluate(() => {
+    const d = document.body.appendChild(Object.assign(document.createElement("div"), { id: "hook" }));
+    d.style.cssText = "position:fixed;inset:0;background:#0b0d10;color:#fff;z-index:98;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:0 120px;font:600 30px/1.5 system-ui";
+    for (const [color, text] of [["#e5484d", "Direct transfer: the organiser sees your wallet, and everyone can read who paid how much."],
+      ["#46a758", "Doorstub: the payment transaction names no buyer, organiser or amount. Your receipt is your ticket."]]) {
+      const p = d.appendChild(Object.assign(document.createElement("p"), { textContent: text }));
+      p.style.cssText = `border-left:8px solid ${color};padding-left:20px;margin:0`;
+    }
+  });
+  await caption("Test demo: local fork of BSC testnet, self-deployed Privacy Pools v2, mock ASP, no real money.", 5500);
+  await page.evaluate(() => document.getElementById("hook")!.remove());
   await caption("The host issues three seats. Each seat is a private v2 payment request.", 2500);
   await page.click("#ev-create");
   await until("#ev-status", "seats issued");
@@ -92,7 +103,7 @@ try {
   await caption("The guest opens the invite for seat 2, and tops up a shielded balance first.", 2500);
   await page.click("#g-topup");
   await slow(() => until("#g-status", /Shielded balance ready|Failed/));
-  await caption("Deposit done and screened (mock ASP). Now pay 0.01 out of 0.05: the change stays shielded.", 3500);
+  await caption("Deposits are public (address and amount), so top up early. Now pay 0.01 of 0.05 privately.", 4500);
   await page.click("#g-pay");
   await slow(() => until("#g-status", /Paid privately|Failed/));
   await caption("A zero-knowledge proof was built in the browser and a relayer submitted it. This receipt is the ticket.", 4500);
@@ -104,23 +115,28 @@ try {
   await caption("What the public sees: the relayer as sender. No guest, no host, no amount.", 5500);
   await shot("public-view");
   await tab("door");
-  await page.fill("#d-ticket", JSON.stringify({ ...JSON.parse(ticket), value: "20000000000000000" }));
-  await caption("At the door. First a doctored receipt: someone edited the amount.", 2500);
+  const fake = { ...JSON.parse(ticket), label: "12345" };
+  const hash = await poseidon();
+  fake.commitment = String(commitmentOf(hash, fake));
+  await page.fill("#d-ticket", JSON.stringify(fake));
+  await caption("At the door. First a careful forgery: edited, with every hash recomputed.", 2500);
   await page.click("#d-check");
   await until("#d-verdict", "REJECT");
-  await caption("Rejected. Screenshots can be edited; on-chain commitments cannot.", 3500);
-  const fake = { ...JSON.parse(ticket), label: "12345" };
-  await page.fill("#d-ticket", JSON.stringify(fake));
-  await page.click("#d-check");
-  await caption("A rewritten receipt with a made-up label is rejected too.", 3500);
-  await page.fill("#d-ticket", ticket);
-  await page.click("#d-check");
+  await until("#d-checks", "No such payment in the pool");
+  await caption("Rejected by the chain: the Privacy Pool holds no such payment.", 4500);
+  await shot("reject");
+  // The door reads the guest's QR code from a picture of their screen.
+  await tab("guest");
+  const qrPicture = await page.locator("#g-qr").screenshot();
+  await tab("door");
+  await page.fill("#d-ticket", "");
+  await page.setInputFiles("#d-file", { name: "ticket.png", mimeType: "image/png", buffer: qrPicture });
   await until("#d-verdict", "ADMIT");
-  await caption("The real receipt passes six checks, read-only: no key, no wallet, no gas.", 4500);
+  await caption("The real ticket, scanned from its QR image, passes six checks, read-only: no key, no wallet, no gas.", 4500);
   await shot("admit");
   await page.click("#d-check");
   await until("#d-verdict", "REJECT");
-  await caption("Scan the same ticket again: already used.", 3500);
+  await caption("Scan it again: that seat is already taken, even by a second payment of a forwarded invite.", 4000);
   await tab("host");
   await page.click("#ev-refresh");
   await slow(() => until("#ev-status", /seats paid|Failed/));
@@ -153,7 +169,7 @@ try {
     const p = await ctx.newPage();
     await p.goto("http://127.0.0.1:8795/");
     await p.waitForSelector("body[data-ready]");
-    for (const [name, want] of [["genuine", "ADMIT"], ["edited amount", "REJECT"]]) {
+    for (const [name, want] of [["genuine", "ADMIT"], ["rehashed fake", "REJECT"]]) {
       await p.click(`text=Sample: ${name}`);
       await p.click("#d-check");
       await p.locator("#d-verdict").filter({ hasText: want }).waitFor({ timeout: 30_000 });

@@ -1,8 +1,9 @@
+import jsQR from "jsqr";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
-import { cashOut, chainLookup, createEvent, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
+import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { parseTicket, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
@@ -38,54 +39,94 @@ const show = (tab: string) => {
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === tab));
   document.querySelectorAll<HTMLElement>("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (tab === "door") describeDoor();
+  else stopCamera();
 };
 document.querySelectorAll<HTMLElement>("nav button").forEach((b) => (b.onclick = () => show(b.dataset.tab!)));
 
 // ---- host
-interface Event_ { door: DoorList; invites: Invite[]; paid: number[] }
+interface Event_ { door: DoorList; invites: Invite[]; paid: Record<number, number> }
 const eventKey = () => `event-${cfg!.poolAddress}`;
+async function copyText(button: HTMLElement, text: string) {
+  await navigator.clipboard?.writeText(text).catch(() => {});
+  button.textContent = "Copied";
+}
+const when = (ms: string) => new Date(Number(BigInt(ms))).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+async function refreshPayments(ev: Event_) {
+  const host = await session("host");
+  await host.session.discoverNotes({ fromBlock: host.fromBlock });
+  const account = await host.session.exportAccount();
+  ev.paid = Object.fromEntries(paymentsBySeat(ev.door, account.notes));
+  save(eventKey(), ev);
+}
 function renderEvent() {
   const ev = cfg && load<Event_>(eventKey());
   if (!ev) return;
-  $("ev-list").replaceChildren(...ev.invites.map((inv) => {
+  $("ev-list").replaceChildren(...ev.invites.map((inv, i) => {
     const li = el("li");
-    const paid = ev.paid.includes(inv.seat);
-    const copy = el("button", "Copy invite") as HTMLButtonElement;
-    copy.dataset.seat = String(inv.seat);
-    copy.onclick = async () => {
-      const code = b64.enc(inv);
-      document.body.dataset.invite = code;
-      await navigator.clipboard?.writeText(code).catch(() => {});
-      copy.textContent = "Copied";
-    };
-    li.append(el("span", `Seat ${inv.seat} · ${formatEther(BigInt(ev.door.price))} tBNB`), paid ? el("span", "PAID", "paid") : copy);
+    const slot = ev.door.seats[i];
+    const count = ev.paid[inv.seat] ?? 0;
+    const expired = isExpired(slot.expiresAt);
+    let action: HTMLElement;
+    if (count) action = el("span", count > 1 ? `PAID x${count}: admits one, refund the rest` : "PAID", "paid");
+    else if (expired) {
+      action = el("button", "Expired: issue again");
+      action.onclick = () => busy("ev-status", action, async (say) => {
+        say("Checking that the old invite was not paid");
+        await refreshPayments(ev);
+        if (!ev.paid[inv.seat]) {
+          const next = await issueSeat(cfg!, await session("host"), ev.door, inv.seat);
+          ev.door.seats[i] = next.slot;
+          ev.invites[i] = next.invite;
+          save(eventKey(), ev);
+        }
+        renderEvent();
+        say(`Seat ${inv.seat} updated. Door devices need the new door list.`);
+      });
+    } else {
+      action = el("button", "Copy invite");
+      action.dataset.seat = String(inv.seat);
+      action.onclick = () => {
+        const code = b64.enc(inv);
+        document.body.dataset.invite = code;
+        void copyText(action, code);
+      };
+    }
+    const until = slot.expiresAt && !count && !expired ? ` · pay by ${when(slot.expiresAt)}` : "";
+    li.append(el("span", `Seat ${inv.seat} · ${formatEther(BigInt(ev.door.price))} tBNB${until}`), action);
     return li;
   }));
 }
 $("ev-create").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
+  const price = field("ev-price").value.trim();
+  if (!/^\d{1,3}(\.\d{1,18})?$/.test(price) || !(Number(price) > 0)) throw new Error("Enter a price above 0 and below 1000 tBNB");
   say("Creating one payment request per seat");
   const seats = Math.min(20, Math.max(1, Number(field("ev-seats").value) | 0));
-  const made = await createEvent(cfg!, await session("host"), field("ev-name").value.trim() || "Event", field("ev-price").value, seats);
-  save(eventKey(), { ...made, paid: [] });
+  const made = await createEvent(cfg!, await session("host"), field("ev-name").value.trim() || "Event", price, seats);
+  save(eventKey(), { ...made, paid: {} });
   renderEvent();
-  say(`${seats} seats issued. The host needs no gas and no registration.`);
+  say(`${seats} seats issued. Invites are valid for 7 days. The host needs no gas and no registration.`);
 });
 $("ev-refresh").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
-  const ev = load<Event_>(eventKey())!;
-  const host = await session("host");
+  const ev = load<Event_>(eventKey());
+  if (!ev) throw new Error("Issue seats first");
   say("Scanning the pool for notes addressed to your seats");
-  await host.session.discoverNotes({ fromBlock: host.fromBlock });
-  const lookup = await host.session.exportAccount();
-  const paidSlots = new Set<bigint>(lookup.notes.filter((n: any) => BigInt(n.value) === BigInt(ev.door.price)).map((n: any) => BigInt(n.noteAddressHash)));
-  ev.paid = ev.door.seats.filter((s) => paidSlots.has(BigInt(s.noteAddressHash))).map((s) => s.seat);
-  save(eventKey(), ev);
+  await refreshPayments(ev);
   renderEvent();
-  say(`${ev.paid.length} of ${ev.door.seats.length} seats paid`);
+  say(`${ev.door.seats.filter((s) => ev.paid[s.seat]).length} of ${ev.door.seats.length} seats paid`);
 });
 $("ev-cash").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
-  const value = await cashOut(cfg!, await session("host"), load<Event_>(eventKey())!.door, say);
-  say(`Withdrew ${formatEther(value)} tBNB to the host wallet. This step is public.`);
+  const ev = load<Event_>(eventKey());
+  if (!ev) throw new Error("Issue seats first");
+  const { value, count } = await cashOut(cfg!, await session("host"), ev.door, say);
+  say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) to the host wallet. This step is public.`);
 });
+$("ev-door").onclick = (e) => {
+  const ev = cfg && load<Event_>(eventKey());
+  if (!ev) return void ($("ev-status").textContent = "Issue seats first");
+  const text = JSON.stringify(ev.door);
+  document.body.dataset.doorlist = text;
+  void copyText(e.target as HTMLElement, text); // no keys in here, only slots, price and pool
+};
 $("ev-backup").onclick = () => {
   // Losing this data can make received notes unspendable, so the host can export it.
   const data = Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("doorstub")).map((k) => [k, localStorage.getItem(k)]));
@@ -95,22 +136,39 @@ $("ev-backup").onclick = () => {
 
 // ---- guest
 let paidTx: `0x${string}` | undefined;
+interface Balance { commitment: string; value: string }
 const readInvite = () => b64.dec<Invite>(field("g-invite").value.trim());
-const noteKey = () => `note-${cfg!.poolAddress}`;
+const noteKey = () => `balance-${cfg!.poolAddress}`;
+/** Tickets already bought in this browser, by seat slot, so one invite is not paid twice. */
+const boughtKey = () => `bought-${cfg!.poolAddress}`;
 function summarize() {
-  try {
-    const i = readInvite();
-    $("g-summary").textContent = `${i.event}: seat ${i.seat}, ${formatEther(BigInt(i.request.amount))} tBNB`;
-  } catch { $("g-summary").textContent = ""; }
-  field("g-pay").disabled = !(cfg && field("g-invite").value.trim() && load(noteKey()));
+  let invite: Invite | undefined;
+  try { invite = readInvite(); } catch { /* empty or partial paste */ }
+  let note = "", canPay = false, price = 0n;
+  if (invite && cfg) {
+    price = BigInt(invite.request.amount);
+    const expiresAt = invite.request.expiresAt as string | undefined;
+    const bought = load<Record<string, Ticket>>(boughtKey())?.[String(invite.request.noteAddressHashes[0])];
+    const balance = BigInt(load<Balance>(noteKey())?.value ?? 0);
+    if (bought) { showTicket(bought); note = "already paid from this browser, your ticket is below"; }
+    else if (isExpired(expiresAt)) note = "this invite expired, ask the host for a new one";
+    else {
+      canPay = balance >= price;
+      note = `${expiresAt ? `pay by ${when(expiresAt)}, ` : ""}shielded balance ${formatEther(balance)} tBNB${canPay ? "" : ", top up first"}`;
+    }
+  }
+  $("g-summary").textContent = invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB (${note})` : "";
+  $("g-topup").textContent = `Top up ${formatEther(topUpAmount(price || 10n ** 16n))} tBNB into the pool`;
+  field("g-pay").disabled = !canPay;
 }
 field("g-invite").oninput = summarize;
 $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
-  const note = await topUp(cfg!, await session("guest"), "0.05", say);
-  save(noteKey(), note.commitment);
-  say("Shielded balance ready. Top up early: screening comes before spending.");
-  summarize();
-});
+  let price = 10n ** 16n;
+  try { price = BigInt(readInvite().request.amount); } catch { /* no invite yet */ }
+  const note = await topUp(cfg!, await session("guest"), topUpAmount(price), say);
+  save(noteKey(), { commitment: note.commitment, value: note.value });
+  say("Shielded balance ready. Top up early: deposits are public, and timing can give you away.");
+}).then(summarize);
 function showTicket(t: Ticket) {
   const text = JSON.stringify(t);
   field("g-ticket").value = text;
@@ -120,13 +178,15 @@ function showTicket(t: Ticket) {
   $("g-qr").innerHTML = qr.createSvgTag({ scalable: true });
 }
 $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
-  const res = await payInvite(cfg!, await session("guest"), readInvite(), load<string>(noteKey())!, say);
+  const invite = readInvite();
+  const res = await payInvite(cfg!, await session("guest"), invite, load<Balance>(noteKey())!.commitment, say);
   paidTx = res.hash;
-  if (res.changeCommitment) save(noteKey(), res.changeCommitment);
+  save(noteKey(), res.change ?? { commitment: "0", value: "0" });
+  save(boughtKey(), { ...load<Record<string, Ticket>>(boughtKey()), [String(invite.request.noteAddressHashes[0])]: res.ticket });
   showTicket(res.ticket);
   say("Paid privately. This ticket is your receipt.");
 }).then(summarize);
-$("g-copy").onclick = () => navigator.clipboard?.writeText(field("g-ticket").value).catch(() => {});
+$("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
 $("g-chain").onclick = async () => {
   if (!paidTx) return;
   const tx = await publicClient(cfg!).getTransaction({ hash: paidTx });
@@ -143,6 +203,67 @@ function describeDoor() {
   const d = doorList();
   $("d-event").textContent = d ? `${d.event}: ${d.seats.length} seats at ${formatEther(BigInt(d.price))} tBNB` : "No door list yet. Issue seats on the Host tab.";
 }
+/** Reads a QR code from anything drawable: a saved image or a camera frame. */
+function readQr(source: CanvasImageSource, width: number, height: number): string | undefined {
+  const scale = Math.min(1, 1000 / Math.max(width, height));
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(width * scale), height: Math.round(height * scale) });
+  const g = canvas.getContext("2d", { willReadFrequently: true })!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return jsQR(g.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)?.data || undefined;
+}
+const clearVerdict = () => {
+  $("d-verdict").textContent = "Waiting";
+  $("d-verdict").className = "verdict";
+  $("d-checks").replaceChildren();
+};
+const scanned = (text: string) => { field("d-ticket").value = text; $("d-check").click(); };
+field("d-file").onchange = async () => {
+  const file = field("d-file").files?.[0];
+  if (!file) return;
+  clearVerdict();
+  const image = await createImageBitmap(file).catch(() => undefined);
+  const text = image && readQr(image, image.width, image.height);
+  field("d-file").value = "";
+  if (text) scanned(text);
+  else $("d-checks").replaceChildren(el("li", "No QR code found in that image", "bad"));
+};
+let camera: MediaStream | undefined;
+const video = $<HTMLVideoElement>("d-video");
+function stopCamera() {
+  camera?.getTracks().forEach((t) => t.stop());
+  camera = undefined;
+  video.hidden = true;
+  $("d-camera").textContent = "Scan with camera";
+}
+$("d-camera").onclick = async () => {
+  if (camera) return stopCamera();
+  try {
+    camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch {
+    return void $("d-checks").replaceChildren(el("li", "No camera available: use an image or paste the ticket", "bad"));
+  }
+  clearVerdict();
+  video.srcObject = camera;
+  video.hidden = false;
+  await video.play();
+  $("d-camera").textContent = "Stop camera";
+  const tick = () => {
+    if (!camera) return;
+    const text = video.videoWidth ? readQr(video, video.videoWidth, video.videoHeight) : undefined;
+    if (!text) return void setTimeout(tick, 200);
+    stopCamera();
+    scanned(text);
+  };
+  tick();
+};
+$("d-reset").onclick = () => {
+  const d = doorList();
+  if (d) localStorage.removeItem(`doorstub:used-${d.poolVault}`);
+  clearVerdict();
+};
+
 $("d-check").onclick = async () => {
   const box = $("d-verdict");
   $("d-checks").replaceChildren();
@@ -172,18 +293,21 @@ async function start() {
     const r = await fetch("/config");
     if (!r.ok) throw 0;
     cfg = (await r.json()) as StackConfig;
+    if (cfg.network === "testnet") $("banner").textContent = "Test demo only: BSC testnet, self-deployed (unofficial) Privacy Pools v2, mock ASP, no real funds. The anonymity set is just this demo.";
     renderEvent();
     summarize();
     show("host");
   } catch {
     sample = await (await fetch("./sample.json")).json();
     $("banner").textContent = "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";
-    for (const id of ["ev-create", "ev-refresh", "ev-cash", "ev-backup", "g-topup", "g-pay", "g-copy", "g-chain"]) field(id).disabled = true;
+    for (const id of ["ev-create", "ev-refresh", "ev-cash", "ev-door", "ev-backup", "g-topup", "g-pay", "g-copy", "g-chain"]) field(id).disabled = true;
     $("d-samples").replaceChildren(...Object.entries(sample!.tickets).map(([name, t]) => {
       const b = el("button", `Sample: ${name}`);
-      b.onclick = () => (field("d-ticket").value = JSON.stringify(t));
+      b.onclick = () => { field("d-ticket").value = JSON.stringify(t); clearVerdict(); };
       return b;
     }));
+    field("d-ticket").value = JSON.stringify(sample!.tickets.genuine);
+    $("d-intro").hidden = false;
     show("door");
   }
   document.body.dataset.ready = "1";

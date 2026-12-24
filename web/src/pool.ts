@@ -1,16 +1,18 @@
 // Thin layer over the official Privacy Pools v2 SDK. Runs in the browser and in Node tests.
 import "./shims/buffer.ts";
-import { createPublicClient, createWalletClient, defineChain, http, parseEther, toHex, type Address } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, formatEther, toHex, parseEther, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { DEFAULT_CIRCUIT_MANIFEST, PoolSessionBuilder, PoseidonHashService, ViemRPCInteractor } from "@0xbow/privacy-pools-v2-sdk";
-import { COMMITMENTS_ABI, type DoorList, type Hex, type Ticket } from "./ticket.ts";
+import { COMMITMENTS_ABI, type DoorList, type Hex, type Seat, type Ticket } from "./ticket.ts";
 
 export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Hex;
 
 export interface StackConfig {
   chainId: number; base: string; relayer: Address; deploymentBlock: number;
   poolAddress: Address; entrypointAddress: Address; keystoreAddress: Address; aspRegistryAddress: Address;
+  /** "testnet" means the public chain 97 with a fixed self-deployment; otherwise a local fork. */
+  network?: "fork" | "testnet";
 }
 export interface Identity { walletKey: Hex; privateNullifyingKey: Hex; privateRevocableKey: Hex; viewingPrivateKey: Hex }
 export interface Invite {
@@ -28,7 +30,7 @@ export const newIdentity = (): Identity => ({
 });
 
 const chainFor = (cfg: StackConfig) => defineChain({
-  id: cfg.chainId, name: "BSC testnet (local fork)", nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
+  id: cfg.chainId, name: cfg.network === "testnet" ? "BSC testnet" : "BSC testnet (local fork)", nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
   rpcUrls: { default: { http: [`${cfg.base}/rpc`] } },
 });
 export const publicClient = (cfg: StackConfig) =>
@@ -74,27 +76,35 @@ export async function createEvent(cfg: StackConfig, host: Session, event: string
   const door: DoorList = { v: 1, event, chainId: cfg.chainId, poolVault: cfg.poolAddress, tokenId: NATIVE, price: value.toString(), seats: [] };
   const invites: Invite[] = [];
   for (let seat = 1; seat <= seats; seat++) {
-    const request = await host.session.generatePaymentRequest({ amount: toHex(value), tokenId: NATIVE, slots: 1 });
-    door.seats.push({ seat, noteAddressHash: String(request.noteAddressHashes[0]) });
-    invites.push({ v: 1, event, seat, chainId: cfg.chainId, poolVault: cfg.poolAddress, request });
+    const { slot, invite } = await issueSeat(cfg, host, door, seat);
+    door.seats.push(slot);
+    invites.push(invite);
   }
   return { door, invites };
 }
 
+/** A new request for one seat. Also used to replace an invite that expired unpaid. */
+export async function issueSeat(cfg: StackConfig, host: Session, door: DoorList, seat: number) {
+  const request = await host.session.generatePaymentRequest({ amount: toHex(BigInt(door.price)), tokenId: NATIVE, slots: 1 });
+  const slot: Seat = { seat, noteAddressHash: String(request.noteAddressHashes[0]), expiresAt: String(request.expiresAt) };
+  const invite: Invite = { v: 1, event: door.event, seat, chainId: cfg.chainId, poolVault: cfg.poolAddress, request };
+  return { slot, invite };
+}
+
 /** Guest: fund the in-app wallet (fork faucet), join the pool and wait for the mock ASP. */
-export async function topUp(cfg: StackConfig, guest: Session, amount: string, say: (s: string) => void) {
-  say("Funding the in-app test wallet (local fork faucet)");
-  await api(cfg, "/faucet", { address: guest.address });
+export async function topUp(cfg: StackConfig, guest: Session, amount: bigint, say: (s: string) => void) {
+  say("Funding the in-app test wallet (demo faucet)");
+  await api(cfg, "/faucet", { address: guest.address, amount });
   say("Registering keys in the Keystore");
   await guest.session.registerKeystore();
-  say(`Depositing ${amount} tBNB into the pool (first run downloads the circuits)`);
-  const dep = await guest.session.prepareDeposit({ tokenId: NATIVE, value: toHex(parseEther(amount)) });
+  say(`Depositing ${formatEther(amount)} tBNB into the pool (first run downloads the circuits)`);
+  const dep = await guest.session.prepareDeposit({ tokenId: NATIVE, value: toHex(amount) });
   await guest.session.executeDeposit(dep);
   say("Mock ASP screening (stand-in: approves every deposit)");
   await api(cfg, "/approve", { label: String(dep.pendingNote.label) });
   say("Reading your shielded balance");
   await guest.session.discoverNotes({ fromBlock: guest.fromBlock });
-  return { commitment: String(dep.pendingNote.commitment), label: String(dep.pendingNote.label) };
+  return { commitment: String(dep.pendingNote.commitment), label: String(dep.pendingNote.label), value: amount.toString() };
 }
 
 /** Guest: pay an invite privately. The relayer submits, so the guest wallet never appears in this tx. */
@@ -116,27 +126,28 @@ export async function payInvite(cfg: StackConfig, guest: Session, invite: Invite
   say("Sending through the relayer");
   const { hash } = await api<{ hash: Hex }>(cfg, "/relay", { tx: prepared.executeOptions.transactTx });
   await guest.session.discoverNotes({ fromBlock: guest.fromBlock });
-  return { ticket, hash, changeCommitment: change ? String(change.commitment) : undefined };
+  return { ticket, hash, change: change ? { commitment: String(change.commitment), value: BigInt(change.value).toString() } : undefined };
 }
 
 /**
- * Host: withdraw one received ticket note to the host wallet. Self-submitted, so the amount and the
- * host address become public at this step (the link to a guest does not).
+ * Host: withdraw received ticket notes (up to 5, the SDK's input limit) to the host wallet in one transaction.
+ * Self-submitted, so the total and the host address become public here (the link to a guest does not).
  */
 export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, say: (s: string) => void) {
   say("Scanning for unspent ticket notes");
   await host.session.discoverNotes({ fromBlock: host.fromBlock });
   const account = await host.session.exportAccount();
   const slots = new Set(door.seats.map((s) => BigInt(s.noteAddressHash)));
-  const note = account.notes.find((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent/i.test(String(n.status)));
-  if (!note) throw new Error("Nothing to cash out");
-  await api(cfg, "/faucet", { address: host.address }); // gas only, fork faucet
+  const notes = account.notes.filter((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent/i.test(String(n.status))).slice(0, 5);
+  if (!notes.length) throw new Error("Nothing to cash out");
+  const total: bigint = notes.reduce((sum: bigint, n: any) => sum + BigInt(n.value), 0n);
+  await api(cfg, "/faucet", { address: host.address, amount: 0n }); // gas only
   say("Registering the host's keys (needed to spend, not to receive)");
   await host.session.registerKeystore().catch((e: Error) => { if (!/already/i.test(`${e.name} ${e.message}`)) throw e; });
-  say("Proving and withdrawing one ticket to the host wallet");
-  await host.session.withdraw({ inputCommitments: [note.commitment], amount: toHex(BigInt(note.value)), tokenId: NATIVE, recipientAddress: host.address,
-    processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
-  return BigInt(note.value);
+  say(`Proving and withdrawing ${notes.length} ticket note(s) in one transaction`);
+  await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
+    recipientAddress: host.address, processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
+  return { value: total, count: notes.length };
 }
 
 export async function poseidon() {

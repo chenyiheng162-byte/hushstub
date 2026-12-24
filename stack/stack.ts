@@ -1,5 +1,7 @@
-// Local demo stack: anvil fork of BSC testnet (chain 97) + v2 self-deploy + 0xbow mock ASP + relayer + faucet.
-// Everything binds to 127.0.0.1. No real funds, no private keys: accounts are impersonated on the fork.
+// Demo stack: v2 self-deployment + 0xbow mock ASP + relayer + faucet, all bound to 127.0.0.1.
+// Default: an anvil fork of BSC testnet (chain 97), deployed on every start, accounts impersonated, no keys.
+// With DEPLOYMENT=<file.json> and KEY_FILE=<path>: the fixed contracts on chain 97 itself, signing with a
+// throwaway testnet key that deployed them (postman, relayer and faucet). See scripts/deploy.ts.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -7,10 +9,12 @@ import { randomBytes } from "node:crypto";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http, parseEther, toFunctionSelector, toHex, type Address, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
 import { startEvmMockAsp } from "./mock-asp/evm/startEvmMockAsp.js";
 import type { StackConfig } from "../web/src/pool.ts";
+import { deployContracts, readKey, type Deployment } from "./deploy-lib.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const contracts = join(process.env.UPSTREAM ?? join(root, "upstream"), "packages/contracts");
@@ -57,52 +61,66 @@ function run(cmd: string, args: string[], cwd: string): Promise<string> {
 async function warmCircuits(log: (s: string) => void) {
   log("checking circuit files (first run downloads them)");
   const manifest = DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>;
-  for (const name of ["deposit", "transact_1x1", "transact_1x2"])
+  for (const name of ["deposit", "transact_1x1", "transact_1x2", "transact_2x1"])
     for (const kind of ["wasm", "provingKey", "verificationKey"]) await circuitFile(manifest[name][kind]);
 }
 
-export async function startStack(port = Number(process.env.PORT ?? 8788), log: (s: string) => void = console.log) {
+export interface StackOptions { deployment?: Deployment; keyFile?: string; rpcUrl?: string }
+const fromEnv = (): StackOptions => process.env.DEPLOYMENT
+  ? { deployment: JSON.parse(readFileSync(process.env.DEPLOYMENT, "utf8")), keyFile: process.env.KEY_FILE, rpcUrl: process.env.RPC_URL }
+  : {};
+
+export async function startStack(port = Number(process.env.PORT ?? 8788), log: (s: string) => void = console.log, opts: StackOptions = fromEnv()) {
   await warmCircuits(log);
+  const fixed = opts.deployment;
+  if (fixed && !opts.keyFile) throw new Error("DEPLOYMENT needs KEY_FILE (the throwaway key that deployed it)");
   const anvilPort = port + 1000;
-  const rpcUrl = `http://127.0.0.1:${anvilPort}`;
+  const rpcUrl = fixed ? (opts.rpcUrl ?? FORK) : `http://127.0.0.1:${anvilPort}`;
   const children: ChildProcess[] = [];
-  const anvil = spawn(bin("ANVIL", "anvil"), ["--fork-url", FORK, "--chain-id", "97", "--port", String(anvilPort), "--silent"], { stdio: "ignore" });
-  children.push(anvil);
+  if (!fixed) children.push(spawn(bin("ANVIL", "anvil"), ["--fork-url", FORK, "--chain-id", "97", "--port", String(anvilPort), "--silent"], { stdio: "ignore" }));
   const kill = () => children.forEach((c) => c.kill("SIGTERM"));
   process.once("exit", kill);
   try {
     const pub = createPublicClient({ chain: bscTestnet, transport: http(rpcUrl), pollingInterval: 200 });
     for (let i = 0; ; i++) {
-      try { await pub.getBlockNumber(); break; } catch (e) { if (i > 100 || anvil.exitCode !== null) throw e; await new Promise((r) => setTimeout(r, 300)); }
+      try { await pub.getBlockNumber(); break; } catch (e) { if (i > 100 || (children[0] && children[0].exitCode !== null)) throw e; await new Promise((r) => setTimeout(r, 300)); }
     }
+    if ((await pub.getChainId()) !== 97) throw new Error("RPC is not BSC testnet (chain 97)");
     const rpc = (method: string, params: unknown[]) => pub.request({ method, params } as never) as Promise<any>;
-    const impersonate = async () => {
-      const a = toHex(randomBytes(20)) as Address;
-      await rpc("anvil_impersonateAccount", [a]);
-      await rpc("anvil_setBalance", [a, toHex(parseEther("100"))]);
-      return a;
-    };
-    const deployer = await impersonate();
-    const relayer = await impersonate();
-    const forkBlock = Number(await pub.getBlockNumber());
-    log(`anvil fork of BSC testnet at block ${forkBlock}; deploying Privacy Pools v2`);
-    const out = await run(bin("FORGE", "forge"), ["script", "script/DeployDoorstub.s.sol", "--sig", "runDoorstub()",
-      "--rpc-url", rpcUrl, "--unlocked", "--sender", deployer, "--broadcast", "--slow"], contracts);
-    const at = (name: string) => {
-      const m = out.match(new RegExp(`${name} (0x[0-9a-fA-F]{40})`));
-      if (!m) throw new Error(`deploy output lacks ${name}\n${out.slice(-2000)}`);
-      return m[1] as Address;
-    };
-    const addr = { poolAddress: at("poolVault"), entrypointAddress: at("entrypoint"), keystoreAddress: at("keystore"), aspRegistryAddress: at("aspRegistry") };
-    log(`deployed: PoolVault ${addr.poolAddress}`);
+    let relayer: Address | ReturnType<typeof privateKeyToAccount>;
+    let signer: unknown;
+    let addr: Omit<Deployment, "deploymentBlock">;
+    let deploymentBlock: number;
+    if (fixed) {
+      const key = readKey(opts.keyFile!);
+      relayer = privateKeyToAccount(key);
+      signer = { kind: "privateKey", privateKey: key };
+      ({ deploymentBlock, ...addr } = fixed);
+      if (!(await pub.getCode({ address: addr.poolAddress }))) throw new Error("No contract at the PoolVault address in the deployment file");
+      log(`using the deployment at PoolVault ${addr.poolAddress}`);
+    } else {
+      const impersonate = async () => {
+        const a = toHex(randomBytes(20)) as Address;
+        await rpc("anvil_impersonateAccount", [a]);
+        await rpc("anvil_setBalance", [a, toHex(parseEther("100"))]);
+        return a;
+      };
+      const deployer = await impersonate();
+      relayer = await impersonate();
+      signer = { kind: "impersonate", address: deployer };
+      log("anvil fork of BSC testnet; deploying Privacy Pools v2");
+      ({ deploymentBlock, ...addr } = await deployContracts({ rpcUrl, sender: deployer }));
+      log(`deployed: PoolVault ${addr.poolAddress}`);
+    }
+    const relayerAddress = typeof relayer === "string" ? relayer : relayer.address;
 
     const asp = await startEvmMockAsp({ rpcUrl, chainId: 97, aspRegistryAddress: addr.aspRegistryAddress,
-      entrypointAddress: addr.entrypointAddress, signer: { kind: "impersonate", address: deployer } as never, forkMode: true,
+      entrypointAddress: addr.entrypointAddress, signer: signer as never, forkMode: !fixed,
       log: process.env.DEBUG_STACK ? log : undefined });
     const relayWallet = createWalletClient({ account: relayer, chain: bscTestnet, transport: http(rpcUrl) });
     const vaultAbi = JSON.parse(readFileSync(join(contracts, "out/PoolVault.sol/PoolVault.json"), "utf8")).abi as any[];
     const transactSelectors = vaultAbi.filter((f) => f.type === "function" && f.name === "transact").map((f) => toFunctionSelector(f));
-    const cfg: StackConfig = { chainId: 97, base: `http://127.0.0.1:${port}`, relayer, deploymentBlock: forkBlock, ...addr };
+    const cfg: StackConfig = { chainId: 97, base: `http://127.0.0.1:${port}`, relayer: relayerAddress, deploymentBlock, network: fixed ? "testnet" : "fork", ...addr };
     const dist = join(root, "web/dist");
 
     const body = (req: IncomingMessage) => new Promise<string>((res, rej) => {
@@ -146,7 +164,14 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
           }
           if (url.pathname === "/faucet") {
             if (!/^0x[0-9a-fA-F]{40}$/.test(data.address)) return send(res, 400, { error: "bad address" });
-            await rpc("anvil_setBalance", [data.address, toHex(parseEther("1"))]);
+            if (!/^\d{1,22}$/.test(String(data.amount ?? "0"))) return send(res, 400, { error: "bad amount" });
+            const want = BigInt(data.amount ?? 0) + parseEther(fixed ? "0.01" : "1"); // deposit plus gas
+            if (!fixed) await rpc("anvil_setBalance", [data.address, toHex(want)]);
+            else {
+              const have = await pub.getBalance({ address: data.address });
+              if (want > parseEther("0.2")) return send(res, 400, { error: "the testnet faucet sends at most 0.2 tBNB: use a lower price" });
+              if (want > have) await pub.waitForTransactionReceipt({ hash: await relayWallet.sendTransaction({ to: data.address, value: want - have }) });
+            }
             return send(res, 200, { ok: true });
           }
           if (url.pathname === "/approve") { await asp.approveLabel(data.label); return send(res, 200, { ok: true }); }
@@ -161,13 +186,13 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
             const zero = { asset: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", feeAmount: "0" };
             return send(res, 200, { txCost: "0", gasPrice: "0", feeAmount: "0", amountSent: amount, amountReceived: amount,
               feeCommitment: { ...zero, data: "0x00", expiration: Date.now() + 600_000, signedRelayerCommitment: "0x00",
-                recipient: data.recipient ?? data.recipientAddress ?? relayer, amountSent: amount, amountReceived: amount, extraGas: false } });
+                recipient: data.recipient ?? data.recipientAddress ?? relayerAddress, amountSent: amount, amountReceived: amount, extraGas: false } });
           }
           if (url.pathname === "/relay") {
             const { to, data: calldata, value } = data.tx ?? {};
             if (String(to).toLowerCase() !== addr.poolAddress.toLowerCase() || !transactSelectors.includes(String(calldata).slice(0, 10) as Hex) || BigInt(value ?? 0) !== 0n)
               return send(res, 400, { error: "relayer only forwards PoolVault.transact with no value" });
-            const gas = await pub.estimateGas({ account: relayer, to, data: calldata }); // reverts before spending gas
+            const gas = await pub.estimateGas({ account: relayerAddress, to, data: calldata }); // reverts before spending gas
             const hash = await relayWallet.sendTransaction({ to, data: calldata, gas: (gas * 12n) / 10n });
             const receipt = await pub.waitForTransactionReceipt({ hash });
             if (receipt.status !== "success") return send(res, 500, { error: "transaction reverted" });

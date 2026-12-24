@@ -25,7 +25,7 @@
     <div class="card">
       <h2>Seats</h2>
       <ul id="ev-list" class="seats"><li class="hint">No event yet.</li></ul>
-      <button id="ev-refresh">Check payments</button> <button id="ev-cash">Cash out one ticket</button> <button id="ev-backup">Download backup</button>
+      <button id="ev-refresh">Check payments</button> <button id="ev-cash">Cash out tickets</button> <button id="ev-door">Copy door list</button> <button id="ev-backup">Download backup</button>
       <p id="ev-status" class="status"></p>
     </div>
   </section>
@@ -34,7 +34,7 @@
       <h2>Your invite</h2>
       <textarea id="g-invite" rows="3" placeholder="Paste your private invite"></textarea>
       <p id="g-summary" class="hint"></p>
-      <div class="row"><button id="g-topup">Top up 0.05 tBNB into the pool</button><button id="g-pay" class="primary" disabled>Pay privately</button></div>
+      <div class="row"><button id="g-topup">Top up into the pool</button><button id="g-pay" class="primary" disabled>Pay privately</button></div>
       <p id="g-status" class="status"></p>
     </div>
     <div class="card">
@@ -48,10 +48,13 @@
   <section id="door">
     <div class="card">
       <h2>Scan a ticket</h2>
+      <ol id="d-intro" class="hint" hidden><li>The host sends each buyer a private invite.</li><li>The buyer pays through Privacy Pools: the payment transaction names no buyer, organiser or amount.</li><li>The door checks the receipt against the chain. A genuine one is filled in below: press Check ticket, then try the fakes.</li></ol>
       <p id="d-event" class="hint"></p>
       <textarea id="d-ticket" rows="7" placeholder="Paste a ticket"></textarea>
       <div id="d-samples" class="row"></div>
-      <button id="d-check" class="primary">Check ticket</button>
+      <video id="d-video" playsinline muted hidden style="width:100%;max-width:320px"></video>
+      <div class="row"><button id="d-check" class="primary">Check ticket</button><button id="d-camera">Scan with camera</button><button id="d-reset">Forget admitted seats</button></div>
+      <label>Or scan a QR image <input id="d-file" type="file" accept="image/*"></label>
       <details><summary>Use a door list from another device</summary><textarea id="d-list" rows="4" placeholder="Paste the host's door list (keep it private)"></textarea></details>
     </div>
     <div class="card">

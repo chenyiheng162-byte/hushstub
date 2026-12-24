@@ -2,7 +2,7 @@
 
 **Pay privately. Your payment receipt is your ticket.**
 
-Ticketing for paid meetups and workshops on Privacy Pools v2. The chain does not show who bought a seat or for how much; the door still verifies the ticket in seconds, read-only.
+Ticketing for paid meetups and workshops on Privacy Pools v2. The payment transaction names no buyer, organiser or amount (deposits and cash-outs are public, see below); the door still verifies the ticket in seconds, read-only.
 
 > **Test demo.** It runs on a local fork of BSC testnet (chain 97) with a self-deployed, unofficial copy of Privacy Pools v2 and 0xbow's **mock ASP** (it approves everything). No real funds. Nothing is deployed on a public network. AI-assisted build.
 
@@ -16,13 +16,29 @@ npm run build
 npm run stack        # anvil fork + deploy + mock ASP + relayer on http://127.0.0.1:8788
 ```
 
-Open the page, then: **Host** issues seats and copies an invite; **Guest** pastes it, tops up, pays; **Door** pastes the ticket.
+Open the page, then: **Host** issues seats and copies an invite; **Guest** pastes it, tops up, pays; **Door** takes the ticket as a QR image, a camera scan or pasted text. A door on another device needs the host's **Copy door list**.
 
 ```sh
+npm ci               # once, if you have not run setup.sh
 npm test             # ticket verification unit tests (no network, no setup.sh needed)
-npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, cash out
+npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, same seat paid twice, cash out
+REHEARSE=1 npm run e2e   # the same through the public-testnet code path (signed deployment), still on a local fork
 npm run record       # re-record the demo video (needs Google Chrome and macOS arm64, or set FFMPEG/CHROME)
 ```
+
+## Public BSC testnet (not done yet)
+
+The code path exists and is meant to need only tBNB:
+
+```sh
+npm run deploy -- keygen ~/.config/doorstub/deployer.key   # throwaway key, outside the repo; fund the printed address (0.3 tBNB should be enough; not measured on the public chain)
+npm run deploy -- send ~/.config/doorstub/deployer.key     # writes deployment.chain97.json
+npm run build
+DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/doorstub/deployer.key npm run stack
+DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/doorstub/deployer.key npm run e2e   # prints the payment transaction
+```
+
+The app still runs on your machine (127.0.0.1); that one key is the mock ASP's signer, the relayer and the faucet (at most 0.2 tBNB per top-up).
 
 ## How it uses Privacy Pools v2 (`@0xbow/privacy-pools-v2-sdk@1.1.0`)
 
@@ -33,9 +49,9 @@ npm run record       # re-record the demo video (needs Google Chrome and macOS a
 | Guest pays privately | `prepareFulfillPaymentRequest` with `processorAddress` set to the relayer |
 | Relayer submits | `PoolVault.transact` (the demo relayer forwards only this call) |
 | Door verifies | receipt checks: recompute the commitment, read `PoolVault.commitments` |
-| Host reconciles and cashes out | `discoverNotes`, then `registerKeystore` and `withdraw` |
+| Host reconciles and cashes out | `discoverNotes`, then `registerKeystore` and one `withdraw` for up to 5 ticket notes |
 
-The door checks, in order: pool and chain come from the host's list (never from the ticket); the seat slot was issued; price and token match; the fields hash to the commitment; the commitment is on chain; not scanned before.
+The door checks, in order: pool and chain come from the host's list (never from the ticket); the seat slot was issued; price and token match; the fields hash to the commitment; the commitment is on chain; nobody has been admitted on that seat yet.
 
 ## Privacy: what is and is not hidden
 
@@ -54,17 +70,21 @@ Invites and the door list are private data. Never publish payment requests with 
 
 ## Limits
 
+- One admission per seat. If an invite is forwarded and paid twice, the second person is turned away although they paid; the host's list shows `PAID x2` and the host has to refund them (there is no refund button).
+- Invites expire 7 days after issue (the SDK default, which its session builder does not let us change). The host sees the date and can issue an expired unpaid seat again; door devices then need the new door list.
+- A top-up is the next multiple of 0.05 tBNB above the price. The demo keeps one shielded note per browser, so a second top-up does not add to the first.
+- Camera scanning has not been tried on a physical camera. The server listens on 127.0.0.1 only, so a phone cannot open the live app.
+- The demo relayer charges nothing and its fee quote is a placeholder; the host cashes out directly, not through the relayer.
 - A ticket is a bearer item. It does not prove identity; a copy works for whoever scans first, and several doors must share one used-list (this build keeps it per browser).
 - A receipt proves the payment happened, not that the funds are still unspent.
 - The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
 - In-app keys live in `localStorage`. Test use only.
 - The local stack downloads circuit files from 0xbow's repository on first use, caches them in `stack/.run/`, and serves them to the SDK, which checks them against its pinned hashes.
 - A static deployment of `web/dist` has no chain: it opens in **sample mode**, where the door check runs in the browser but chain lookups replay a table recorded from a local fork run.
-- To go on a public testnet you need tBNB and a deployer key of your own; `contracts/DeployDoorstub.s.sol` is the deploy script. This has not been done.
 
 ## Layout
 
-`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/main.ts` UI · `stack/stack.ts` local chain, relayer, faucet · `test/` · `scripts/`
+`web/src/ticket.ts` verification (pure) · `web/src/pool.ts` SDK calls · `web/src/main.ts` UI · `stack/stack.ts` chain, relayer, faucet · `scripts/deploy.ts` public testnet deployment · `test/` · `scripts/`
 
 ## Licences
 

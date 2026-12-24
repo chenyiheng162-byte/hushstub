@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import jsQR from "jsqr";
+import qrcode from "qrcode-generator";
 import { poseidon } from "../web/src/pool.ts";
-import { commitmentOf, parseTicket, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
+import { commitmentOf, isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
 
 const h = await poseidon();
 const token = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as const;
@@ -44,4 +46,40 @@ test("parseTicket refuses junk", () => {
   assert.throws(() => parseTicket("{}"));
   assert.throws(() => parseTicket(JSON.stringify({ ...good, value: "<img>" })));
   assert.deepEqual(parseTicket(JSON.stringify(good)), good);
+});
+
+test("admits one person per seat when a forwarded invite is paid twice", async () => {
+  const friend: Ticket = { ...base, label: "8", commitment: String(commitmentOf(h, { ...base, label: "8" })) };
+  onChain.add(BigInt(friend.commitment));
+  assert.ok((await run(friend)).ok, "a second payment is a real receipt on its own");
+  assert.match((await run(friend, new Set([usedKey(good)]))).reason, /already admitted on this seat/);
+});
+test("counts payments per seat, ignoring other amounts", () => {
+  const paid = paymentsBySeat(door, [{ noteAddressHash: "11", value: "100" }, { noteAddressHash: "11", value: 100n },
+    { noteAddressHash: "22", value: "99" }]);
+  assert.deepEqual([...paid], [[1, 2], [2, 0]]);
+});
+test("top-up is always above the price", () => {
+  const e16 = 10n ** 16n;
+  assert.equal(topUpAmount(e16), 5n * e16);
+  assert.equal(topUpAmount(5n * e16), 10n * e16);
+  assert.equal(topUpAmount(10n * e16), 15n * e16);
+});
+test("an invite expires at its deadline", () => {
+  assert.equal(isExpired("0x3e8", 999), false);
+  assert.equal(isExpired("0x3e8", 1000), true);
+  assert.equal(isExpired(undefined, 1000), false);
+});
+test("a full-size ticket QR code can be read back", () => {
+  const big = "0x" + "f".repeat(64);
+  const text = JSON.stringify({ ...good, noteAddressHash: big, label: big, commitment: big, poolVault: big.slice(0, 42) });
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), cell = 4, size = (n + 8) * cell;
+  const px = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 0; y < n * cell; y++)
+    for (let x = 0; x < n * cell; x++)
+      if (qr.isDark(Math.floor(y / cell), Math.floor(x / cell))) px.fill(0, ((y + 4 * cell) * size + x + 4 * cell) * 4, ((y + 4 * cell) * size + x + 4 * cell) * 4 + 3);
+  assert.equal(jsQR(px, size, size)?.data, text);
 });

@@ -5,6 +5,7 @@
   "license": "MIT",
   "scripts": {
     "stack": "tsx stack/stack.ts",
+    "deploy": "tsx scripts/deploy.ts",
     "build": "vite build web",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
@@ -15,6 +16,7 @@
     "@0xbow/privacy-pools-v2-sdk": "1.1.0",
     "buffer": "6.0.3",
     "events": "3.3.0",
+    "jsqr": "1.4.0",
     "qrcode-generator": "1.4.4",
     "viem": "2.45.3"
   },

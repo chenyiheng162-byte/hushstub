@@ -4,6 +4,7 @@ upstream/
 stack/mock-asp/
 stack/.run/
 *.log
+*.key
 
 # demo output
 demo/*.png
