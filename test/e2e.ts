@@ -12,6 +12,8 @@ import { startStack, type StackOptions } from "../stack/stack.ts";
 import { cashOut, chainLookup, createEvent, newIdentity, openSession, payInvite, poseidon, publicClient, topUp } from "../web/src/pool.ts";
 import { commitmentOf, usedKey, verifyTicket, type Ticket } from "../web/src/ticket.ts";
 
+// Smaller amounts make a public-testnet run affordable: PRICE=0.001 TOP_UP=0.005
+const PRICE = process.env.PRICE ?? "0.01", TOP_UP = parseEther(process.env.TOP_UP ?? "0.05");
 const T0 = Date.now();
 const say = (s: string) => console.log(`[${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`);
 let failed = 0;
@@ -42,11 +44,11 @@ try {
   const cfg = stack.cfg;
   const host = await openSession(cfg, newIdentity());
   const guest = await openSession(cfg, newIdentity());
-  const { door, invites } = await createEvent(cfg, host, "Friday Solidity Night", "0.01", 3);
+  const { door, invites } = await createEvent(cfg, host, "Friday Solidity Night", PRICE, 3);
   expect("three seats, three different slots", new Set(door.seats.map((s) => s.noteAddressHash)).size === 3);
-  const note = await topUp(cfg, guest, parseEther("0.05"), say);
+  const note = await topUp(cfg, guest, TOP_UP, say);
   const { ticket, hash, change } = await payInvite(cfg, guest, invites[1], note.commitment, say);
-  expect("change stays in the pool", change?.value === String(parseEther("0.04")));
+  expect("change stays in the pool", change?.value === String(TOP_UP - parseEther(PRICE)));
 
   const pub = publicClient(cfg);
   const tx = await pub.getTransaction({ hash });
@@ -98,7 +100,7 @@ try {
 
   // The same invite forwarded to a second person: their payment is real, but the seat admits only one.
   const friend = await openSession(cfg, newIdentity());
-  const theirs = await payInvite(cfg, friend, invites[1], (await topUp(cfg, friend, parseEther("0.05"), say)).commitment, say);
+  const theirs = await payInvite(cfg, friend, invites[1], (await topUp(cfg, friend, TOP_UP, say)).commitment, say);
   const second = await check(theirs.ticket);
   expect(`second payment on the same seat is turned away: ${second.reason}`, /this seat/.test(second.reason));
 

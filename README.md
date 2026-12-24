@@ -4,7 +4,7 @@
 
 Ticketing for paid meetups and workshops on Privacy Pools v2. The payment transaction names no buyer, organiser or amount (deposits and cash-outs are public, see below); the door still verifies the ticket in seconds, read-only.
 
-> **Test demo.** It runs on a local fork of BSC testnet (chain 97) with a self-deployed, unofficial copy of Privacy Pools v2 and 0xbow's **mock ASP** (it approves everything). No real funds. Nothing is deployed on a public network. AI-assisted build.
+> **Test demo.** By default it runs on a local fork of BSC testnet (chain 97); the same flow has also run on [public BSC testnet](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d). Both use a self-deployed, unofficial copy of Privacy Pools v2 and 0xbow's **mock ASP** (it approves everything). No real funds. AI-assisted build.
 
 ## Run it
 
@@ -26,16 +26,18 @@ REHEARSE=1 npm run e2e   # the same through the public-testnet code path (signed
 npm run record       # re-record the demo video (needs Google Chrome and macOS arm64, or set FFMPEG/CHROME)
 ```
 
-## Public BSC testnet (not done yet)
+## Public BSC testnet
 
-The code path exists and is meant to need only tBNB:
+Deployed and exercised on 24 December 2026 (addresses in [`deployment.chain97.json`](deployment.chain97.json), PoolVault [`0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`](https://testnet.bscscan.com/address/0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed)). The whole end-to-end script passed there with small amounts: a [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d) sent by the relayer, forged and reused tickets rejected, and the host cashing two tickets out in one withdrawal.
+
+The relayer and mock ASP are not hosted, so running it yourself needs your own deployment and some tBNB:
 
 ```sh
-npm run deploy -- keygen ~/.config/hushstub/deployer.key   # throwaway key, outside the repo; fund the printed address (0.3 tBNB should be enough; not measured on the public chain)
+npm run deploy -- keygen ~/.config/hushstub/deployer.key   # throwaway key, outside the repo; fund the printed address (our deployment plus three test runs used under 0.1 tBNB)
 npm run deploy -- send ~/.config/hushstub/deployer.key     # writes deployment.chain97.json
 npm run build
 DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key npm run stack
-DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key npm run e2e   # prints the payment transaction
+DEPLOYMENT=deployment.chain97.json KEY_FILE=~/.config/hushstub/deployer.key PRICE=0.0002 TOP_UP=0.0008 FAUCET_GAS=0.0008 npm run e2e   # small amounts; prints the payment transaction
 ```
 
 The app still runs on your machine (127.0.0.1); that one key is the mock ASP's signer, the relayer and the faucet (at most 0.2 tBNB per top-up).

@@ -165,7 +165,7 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
           if (url.pathname === "/faucet") {
             if (!/^0x[0-9a-fA-F]{40}$/.test(data.address)) return send(res, 400, { error: "bad address" });
             if (!/^\d{1,22}$/.test(String(data.amount ?? "0"))) return send(res, 400, { error: "bad amount" });
-            const want = BigInt(data.amount ?? 0) + parseEther(fixed ? "0.01" : "1"); // deposit plus gas
+            const want = BigInt(data.amount ?? 0) + parseEther(fixed ? process.env.FAUCET_GAS ?? "0.01" : "1"); // deposit plus gas
             if (!fixed) await rpc("anvil_setBalance", [data.address, toHex(want)]);
             else {
               const have = await pub.getBalance({ address: data.address });

@@ -26,7 +26,7 @@ if (command === "keygen") {
   const key = readKey(keyFile);
   const { address } = privateKeyToAccount(key);
   const balance = await pub.getBalance({ address });
-  if (balance < parseEther("0.1")) throw new Error(`${address} holds ${formatEther(balance)} tBNB; fund it with at least 0.1`);
+  if (balance < parseEther("0.02")) throw new Error(`${address} holds ${formatEther(balance)} tBNB; fund it with at least 0.02`);
   const deployment = await deployContracts({ rpcUrl, key });
   writeFileSync(join(root, "deployment.chain97.json"), JSON.stringify(deployment, null, 2) + "\n");
   console.log(deployment);
