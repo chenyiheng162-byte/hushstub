@@ -17,13 +17,14 @@
 ## What was actually run (2026-12-23 to 24)
 
 - `npm run typecheck`, 15 unit tests and `npm run build`: passed.
-- `REHEARSE=1 npm run e2e`: all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 47 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
+- `REHEARSE=1 npm run e2e`: all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 49 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
 - `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, plus the static sample mode.
-- Not run: `npm run deploy` against the public chain (and the command itself, only the deployment function it calls), camera scanning on a real camera, and the final compile step of `scripts/setup.sh` from a clean clone.
+- `scripts/setup.sh` from a clean clone: passed, followed by the typecheck, tests, build, rehearsal and recording above.
+- Not run: `npm run deploy` against the public chain (and the command itself, only the deployment function it calls), and camera scanning on a real camera.
 
 ## Demo video
 
-`demo/hushstub-demo.mp4`: silent, English captions, a real recording of the app against the local stack (43 s); waits for proofs and transactions are sped up 10x and marked on screen.
+`demo/hushstub-demo.mp4`: silent, English captions, a real recording of the app against the local stack (52 s); waits for proofs and transactions are sped up 10x and marked on screen.
 
 ## Honest limits
 
