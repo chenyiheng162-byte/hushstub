@@ -3,11 +3,10 @@ import "./shims/buffer.ts";
 import { createPublicClient, createWalletClient, defineChain, http, parseEther, toHex, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { x25519 } from "@noble/curves/ed25519.js";
-import { DEFAULT_CIRCUIT_MANIFEST, PoolSessionBuilder, PoseidonHashService } from "@0xbow/privacy-pools-v2-sdk";
+import { DEFAULT_CIRCUIT_MANIFEST, PoolSessionBuilder, PoseidonHashService, ViemRPCInteractor } from "@0xbow/privacy-pools-v2-sdk";
 import { COMMITMENTS_ABI, type DoorList, type Hex, type Ticket } from "./ticket.ts";
 
 export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Hex;
-export const GATEWAYS = ["https://gateway.pinata.cloud/ipfs"];
 
 export interface StackConfig {
   chainId: number; base: string; relayer: Address; deploymentBlock: number;
@@ -59,9 +58,12 @@ export async function openSession(cfg: StackConfig, id: Identity, storagePrefix?
       keystoreAddress: cfg.keystoreAddress, aspRegistryAddress: cfg.aspRegistryAddress },
     walletInteractor: { type: "viem", walletClient: createWalletClient({ account, chain: chainFor(cfg), transport: http(`${cfg.base}/rpc`) }) },
     deploymentBlock: toHex(cfg.deploymentBlock),
-    circuitGatewayUrls: GATEWAYS, circuitManifest: MANIFEST,
+    circuitGatewayUrls: [`${cfg.base}/ipfs`], circuitManifest: MANIFEST,
     ...(storagePrefix ? { persistentStorage: { type: "local", prefix: storagePrefix } } : {}),
-  } as never).create();
+  } as never)
+    // Without a floor the SDK scans logs from block 0 (15,000 requests on BSC testnet).
+    .withRpcInteractor(ViemRPCInteractor.create({ rpcUrl: `${cfg.base}/rpc`, minFromBlock: BigInt(cfg.deploymentBlock) } as never))
+    .create();
   return { address: account.address, session: session as any, fromBlock: toHex(cfg.deploymentBlock) };
 }
 export type Session = Awaited<ReturnType<typeof openSession>>;
@@ -90,6 +92,7 @@ export async function topUp(cfg: StackConfig, guest: Session, amount: string, sa
   await guest.session.executeDeposit(dep);
   say("Mock ASP screening (stand-in: approves every deposit)");
   await api(cfg, "/approve", { label: String(dep.pendingNote.label) });
+  say("Reading your shielded balance");
   await guest.session.discoverNotes({ fromBlock: guest.fromBlock });
   return { commitment: String(dep.pendingNote.commitment), label: String(dep.pendingNote.label) };
 }
@@ -128,8 +131,11 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   const note = account.notes.find((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent/i.test(String(n.status)));
   if (!note) throw new Error("Nothing to cash out");
   await api(cfg, "/faucet", { address: host.address }); // gas only, fork faucet
+  say("Registering the host's keys (needed to spend, not to receive)");
+  await host.session.registerKeystore().catch((e: Error) => { if (!/already/i.test(`${e.name} ${e.message}`)) throw e; });
   say("Proving and withdrawing one ticket to the host wallet");
-  await host.session.withdraw({ inputCommitments: [note.commitment], amount: toHex(BigInt(note.value)), tokenId: NATIVE, recipientAddress: host.address });
+  await host.session.withdraw({ inputCommitments: [note.commitment], amount: toHex(BigInt(note.value)), tokenId: NATIVE, recipientAddress: host.address,
+    processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
   return BigInt(note.value);
 }
 

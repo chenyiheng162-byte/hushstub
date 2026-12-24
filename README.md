@@ -27,12 +27,12 @@ npm run e2e          # full flow on the fork: pay, verify, forgeries, double sca
 
 | Step | SDK / contract |
 |---|---|
-| Host issues one request per seat | `generatePaymentRequest({ slots: 1 })`, no registration, no gas |
+| Host issues one request per seat | `generatePaymentRequest({ slots: 1 })`: receiving needs no registration and no gas |
 | Guest joins and deposits | `registerKeystore`, `prepareDeposit`, `executeDeposit` |
 | Guest pays privately | `prepareFulfillPaymentRequest` with `processorAddress` set to the relayer |
 | Relayer submits | `PoolVault.transact` (the demo relayer forwards only this call) |
 | Door verifies | receipt checks: recompute the commitment, read `PoolVault.commitments` |
-| Host reconciles and cashes out | `discoverNotes`, `withdraw` |
+| Host reconciles and cashes out | `discoverNotes`, then `registerKeystore` and `withdraw` |
 
 The door checks, in order: pool and chain come from the host's list (never from the ticket); the seat slot was issued; price and token match; the fields hash to the commitment; the commitment is on chain; not scanned before.
 
@@ -57,7 +57,7 @@ Invites and the door list are private data. Never publish payment requests with 
 - A receipt proves the payment happened, not that the funds are still unspent.
 - The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
 - In-app keys live in `localStorage`. Test use only.
-- Circuit files are downloaded from an IPFS gateway on first use and checked against the SDK's pinned hashes.
+- The local stack downloads circuit files from 0xbow's repository on first use, caches them in `stack/.run/`, and serves them to the SDK, which checks them against its pinned hashes.
 - A static deployment of `web/dist` has no chain: it opens in **sample mode**, where the door check runs in the browser but chain lookups replay a table recorded from a local fork run.
 - To go on a public testnet you need tBNB and a deployer key of your own; `contracts/DeployDoorstub.s.sol` is the deploy script. This has not been done.
 

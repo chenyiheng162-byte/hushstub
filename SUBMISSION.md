@@ -29,6 +29,7 @@
 ## SDK feedback found while building
 
 - `DEFAULT_CIRCUIT_MANIFEST` in 1.1.0 has SHA-256 values without `0x`, and the builder config schema rejects them; the app adds the prefix.
+- The builder does not pass `deploymentBlock` down as the RPC log-scan floor, so note discovery started at block 0; the app supplies its own `ViemRPCInteractor` with `minFromBlock`.
 - There is no official BSC testnet deployment, so a self-deployment was needed.
 
 ## X post draft (not posted)

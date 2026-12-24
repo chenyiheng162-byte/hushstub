@@ -1,13 +1,14 @@
 // Local demo stack: anvil fork of BSC testnet (chain 97) + v2 self-deploy + 0xbow mock ASP + relayer + faucet.
 // Everything binds to 127.0.0.1. No real funds, no private keys: accounts are impersonated on the fork.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http, parseEther, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { bscTestnet } from "viem/chains";
+import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
 import { startEvmMockAsp } from "./mock-asp/evm/startEvmMockAsp.js";
 import type { StackConfig } from "../web/src/pool.ts";
 
@@ -15,6 +16,32 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const contracts = join(process.env.UPSTREAM ?? join(root, "upstream"), "packages/contracts");
 const bin = (env: string, name: string) => process.env[env] ?? join(root, "node_modules/.bin", name);
 const FORK = process.env.FORK_RPC ?? "https://bsc-testnet-rpc.publicnode.com";
+
+// Circuit files come from the pinned upstream commit (IPFS gateways rate-limit) and are cached locally.
+// The SDK still checks every file against its own pinned hashes, so this server does not have to be trusted.
+// The .wasm and .zkey files are in Git LFS ("media" host); the verification keys are ordinary files.
+const PINNED = "0xbow-io/privacy-pools-v2-monorepo";
+const COMMIT = "61fac03acd1fc306164ddc234f7fac4147d04493/packages/circuits/build";
+async function circuitFile(cid: string): Promise<Buffer | undefined> {
+  for (const [name, c] of Object.entries(DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>)) {
+    const path = c.wasm === cid ? `${name}/${name}_js/${name}.wasm` : c.provingKey === cid ? `${name}/groth16_pkey.zkey`
+      : c.verificationKey === cid ? `${name}/groth16_vkey.json` : undefined;
+    if (!path) continue;
+    const dir = join(root, "stack/.run/circuits");
+    const file = join(dir, cid);
+    if (!existsSync(file)) {
+      const r = await fetch(path.endsWith(".json") ? `https://raw.githubusercontent.com/${PINNED}/${COMMIT}/${path}`
+        : `https://media.githubusercontent.com/media/${PINNED}/${COMMIT}/${path}`);
+      if (!r.ok) throw new Error(`circuit download failed: ${r.status} ${path}`);
+      mkdirSync(dir, { recursive: true });
+      const tmp = `${file}.${randomBytes(4).toString("hex")}`;
+      writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+      renameSync(tmp, file);
+    }
+    return readFileSync(file);
+  }
+  return undefined;
+}
 
 function run(cmd: string, args: string[], cwd: string): Promise<string> {
   return new Promise((res, rej) => {
@@ -26,7 +53,16 @@ function run(cmd: string, args: string[], cwd: string): Promise<string> {
   });
 }
 
+/** Fetch the circuits the demo uses before anyone is waiting on them (SDK fetches time out quickly). */
+async function warmCircuits(log: (s: string) => void) {
+  log("checking circuit files (first run downloads them)");
+  const manifest = DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>;
+  for (const name of ["deposit", "transact_1x1", "transact_1x2"])
+    for (const kind of ["wasm", "provingKey", "verificationKey"]) await circuitFile(manifest[name][kind]);
+}
+
 export async function startStack(port = Number(process.env.PORT ?? 8788), log: (s: string) => void = console.log) {
+  await warmCircuits(log);
   const anvilPort = port + 1000;
   const rpcUrl = `http://127.0.0.1:${anvilPort}`;
   const children: ChildProcess[] = [];
@@ -61,7 +97,8 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
     log(`deployed: PoolVault ${addr.poolAddress}`);
 
     const asp = await startEvmMockAsp({ rpcUrl, chainId: 97, aspRegistryAddress: addr.aspRegistryAddress,
-      entrypointAddress: addr.entrypointAddress, signer: { kind: "impersonate", address: deployer } as never, forkMode: true });
+      entrypointAddress: addr.entrypointAddress, signer: { kind: "impersonate", address: deployer } as never, forkMode: true,
+      log: process.env.DEBUG_STACK ? log : undefined });
     const relayWallet = createWalletClient({ account: relayer, chain: bscTestnet, transport: http(rpcUrl) });
     const vaultAbi = JSON.parse(readFileSync(join(contracts, "out/PoolVault.sol/PoolVault.json"), "utf8")).abi as any[];
     const transactSelectors = vaultAbi.filter((f) => f.type === "function" && f.name === "transact").map((f) => toFunctionSelector(f));
@@ -76,11 +113,22 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
     const server = createServer(async (req, res) => {
       try {
         const url = new URL(req.url ?? "/", "http://x");
+        if (process.env.DEBUG_STACK) {
+          const t = Date.now();
+          if (url.pathname !== "/rpc") log(`> ${req.method} ${url.pathname}`);
+          res.on("finish", () => url.pathname !== "/rpc" && log(`< ${url.pathname} ${res.statusCode} ${Date.now() - t}ms`));
+        }
         // Refuse other origins and DNS-rebinding hosts.
         const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
         if (!hosts.includes(req.headers.host ?? "") || (req.headers.origin && !hosts.includes(new URL(req.headers.origin).host)))
           return send(res, 403, { error: "forbidden" });
         if (url.pathname === "/config") return send(res, 200, cfg);
+        if (req.method === "GET" && url.pathname.startsWith("/ipfs/")) {
+          const file = await circuitFile(url.pathname.slice(6));
+          if (!file) return send(res, 404, { error: "unknown circuit file" });
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-length": file.length });
+          return res.end(file);
+        }
         if (url.pathname.startsWith("/asp/")) {
           const r = await fetch(asp.url.replace(/\/$/, "") + url.pathname.slice(4) + url.search, { method: req.method,
             headers: { "content-type": "application/json" }, body: req.method === "GET" ? undefined : await body(req) });
@@ -102,6 +150,19 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
             return send(res, 200, { ok: true });
           }
           if (url.pathname === "/approve") { await asp.approveLabel(data.label); return send(res, 200, { ok: true }); }
+          // The SDK asks every configured relayer for a quote before proving. This demo relayer charges nothing.
+          if (url.pathname === `/relayer/v1/quote/evm/97/transfer`) {
+            return send(res, 200, { txCost: "0", gasPrice: "0", feeAmount: "0", feeCommitment: { data: "0x00",
+              asset: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", expiration: Date.now() + 600_000, feeAmount: "0", signedRelayerCommitment: "0x00" } });
+          }
+          // Withdrawals are self-submitted by the host, but the SDK still wants a quote to prepare one.
+          if (url.pathname === `/relayer/v1/quote/evm/97/receive`) {
+            const amount = String(BigInt(data.amount ?? 0));
+            const zero = { asset: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", feeAmount: "0" };
+            return send(res, 200, { txCost: "0", gasPrice: "0", feeAmount: "0", amountSent: amount, amountReceived: amount,
+              feeCommitment: { ...zero, data: "0x00", expiration: Date.now() + 600_000, signedRelayerCommitment: "0x00",
+                recipient: data.recipient ?? data.recipientAddress ?? relayer, amountSent: amount, amountReceived: amount, extraGas: false } });
+          }
           if (url.pathname === "/relay") {
             const { to, data: calldata, value } = data.tx ?? {};
             if (String(to).toLowerCase() !== addr.poolAddress.toLowerCase() || !transactSelectors.includes(String(calldata).slice(0, 10) as Hex) || BigInt(value ?? 0) !== 0n)
