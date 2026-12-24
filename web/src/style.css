@@ -34,3 +34,5 @@ nav{flex-wrap:wrap}
 .badge{font-size:11px;font-weight:600;margin-left:8px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);vertical-align:middle}.badge:empty{display:none}
 .badge.ok{color:var(--ok);border-color:var(--ok)}.badge.skip{color:var(--accent);border-color:var(--accent)}
 .checks li.skip::before{content:"\2013  ";color:var(--accent)}
+/* On a phone the sticky bar has two rows: keep a step heading clear of it. */
+@media (max-width:560px){.replay>li,#cheats{scroll-margin-top:110px}}

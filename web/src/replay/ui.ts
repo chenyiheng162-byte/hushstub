@@ -118,7 +118,9 @@ export function mountReplay(root: HTMLElement, door: DoorList, ticket: Ticket) {
   const verdict = el("p", "Pick one.", "status");
   const buttons = el("div", "", "row");
   cheats.append(el("h2", "Now try to cheat"), buttons, verdict);
-  root.append(featureIndex(), controls, list, cheats);
+  // The button comes before the fine print, so a phone shows it on the first screen.
+  root.querySelector("#replay-bounds")!.before(controls);
+  root.append(featureIndex(), list, cheats);
 
   let loaded: Awaited<ReturnType<typeof load>> | undefined;
   let at = 0, busy = false;
