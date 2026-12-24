@@ -89,3 +89,5 @@ Invites and the door list are private data. Never publish payment requests with 
 ## Licences
 
 This repository: MIT, except `contracts/DeployHushstub.s.sol` (BUSL-1.1). Upstream, fetched by `setup.sh` and not redistributed: Privacy Pools v2 contracts (BUSL-1.1; non-production use only here), circuits (GPL-3.0), SDK and mock ASP (MIT).
+
+The built web app (`web/dist`) bundles GPL-3.0 libraries that the SDK depends on (snarkjs, ffjavascript, circomlibjs, fastfile, wasmcurves). If you distribute the build, it is covered by the GPL-3.0; the corresponding source is this repository plus those npm packages at the versions in `package-lock.json`.
