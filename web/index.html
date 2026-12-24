@@ -17,15 +17,15 @@
 <main>
   <section id="replay">
     <div class="card intro">
-      <h2>One private ticket, sold and checked. No wallet needed.</h2>
-      <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. Walk through a real round from our own test run: your browser fetches each transaction from public BSC testnet and verifies the proofs itself.</p>
+      <h2>Replay one private ticket sale. No wallet needed.</h2>
+      <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. This replays our own test run and sells you nothing: your browser fetches it from public BSC testnet and verifies the proofs itself.</p>
     </div>
     <div class="card" id="replay-bounds">
       <h2>What is real here, and what is not</h2>
       <dl class="bounds">
         <dt>Real</dt><dd>Transactions on public BSC testnet from our own scripted run on 24 December 2026.</dd>
-        <dt>Replay</dt><dd>This page signs and sends nothing; you are not buying a ticket. The list of tree leaves and the verification keys ship with the page; the first is checked against the root the pool logged, the second against the pool's on-chain verifiers.</dd>
-        <dt>Ours, not official</dt><dd>A self-deployed copy of v2 with 0xbow's mock ASP, which approves every deposit. One key of ours is the mock ASP, the relayer and the faucet, and there is no real anonymity set. No real money.</dd>
+        <dt>Replay</dt><dd>It signs and sends nothing; you are not buying a ticket. The list of tree leaves and the verification keys ship with the page; the first is checked against the root the pool logged, the second against the pool's on-chain verifiers.</dd>
+        <dt>Ours, not official</dt><dd>A self-deployed copy of v2 with 0xbow's mock ASP, which approves every deposit. One key of ours is the mock ASP, the relayer and the faucet, so we could match a ticket to its buyer, and there is no real anonymity set. No real money. Privacy Pools v2 is officially live on BNB Chain mainnet; Hushstub has not run there.</dd>
       </dl>
     </div>
   </section>

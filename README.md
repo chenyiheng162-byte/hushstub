@@ -6,11 +6,11 @@
 
 ## The problem
 
-Someone running a paid meetup or workshop wants to be paid on chain and to know at the door who has paid. A plain transfer does that by exposing everyone: the organiser learns each buyer's wallet and can browse its history, and anyone watching the organiser's address can read the revenue and the list of paying wallets. Hushstub gives the organiser a yes or no per seat instead.
+Someone running a paid meetup or workshop wants to be paid on chain and to know at the door who has paid. A plain transfer does that by exposing everyone: the organiser learns each buyer's wallet and can browse its history, and anyone watching the organiser's address can read the revenue and the list of paying wallets. With Hushstub, the payment transaction shows no buyer, organiser or amount, and the door still gets a yes or no for each seat. Deposits and cash-outs stay public, so the organiser's withdrawn total can still be read on chain.
 
 ![The door admits a genuine receipt](demo/admit.png)
 
-Ticketing for paid meetups and workshops on Privacy Pools v2. The payment transaction names no buyer, organiser or amount (deposits and cash-outs are public, see below); the door still verifies the ticket in seconds, read-only.
+Ticketing for paid meetups and workshops on Privacy Pools v2. The door verifies the ticket in seconds, read-only.
 
 > **Test demo.** By default it runs on a local fork of BSC testnet (chain 97); the same flow has also run on [public BSC testnet](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d). Both use a self-deployed, unofficial copy of Privacy Pools v2 and 0xbow's **mock ASP** (it approves everything). No real funds. AI-assisted build.
 
@@ -49,6 +49,8 @@ REHEARSE=1 OUT=/tmp/rehearse npm run record   # film the public-testnet version 
 
 ## Public BSC testnet
 
+Why a self-deployed copy: Privacy Pools v2 has an [official deployment on BNB Chain mainnet](https://docs.privacypools.com/deployments/bnb), but its docs list none for BSC testnet. Hushstub has not been run on the official mainnet pool.
+
 Deployed and exercised on 24 December 2026 (addresses in [`deployment.chain97.json`](deployment.chain97.json), PoolVault [`0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`](https://testnet.bscscan.com/address/0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed)). The whole end-to-end script passed there with small amounts: a [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d) sent by the relayer, forged and reused tickets rejected, and the host cashing two tickets out in one withdrawal.
 
 The relayer and mock ASP are not hosted, so running it yourself needs your own deployment and some tBNB:
@@ -85,7 +87,7 @@ Not hidden:
 
 - **Deposits are public**: address and amount. Top up a round amount larger than the price, and do it well before paying, so timing does not give you away.
 - **The relayer** sees your network address and the transaction it forwards.
-- **The ASP** (screening provider) can link a note's label to its deposit. Here it is a mock you run yourself.
+- **The ASP** (screening provider) can link a note's label to its deposit. Here it is a mock you run yourself, so an organiser who runs this stack can match a ticket to the wallet that deposited for it. Keeping the two apart needs an ASP the organiser does not control.
 - **The host** learns the note's label and value, not your address (unless the ASP tells them).
 - **Cash out is public**: the host's address and withdrawn amount show on chain.
 - **The anonymity set of a demo pool is essentially you.** This demonstrates the mechanism, not real-world privacy.

@@ -89,7 +89,7 @@ export const STEPS: Step[] = [
   },
   {
     id: "join", title: "The buyer joins the Keystore", txs: ["joinPolicy", "joinViewingKey"],
-    story: "Once per wallet: register a spending policy and a viewing key, so private notes can be spent and found.",
+    story: "Once per wallet, in the pool's public key register (the Keystore): a spending policy and a viewing key, so private notes can be spent and found.",
     seen: "The buyer's wallet, and that it registered.",
     feature: "Keystore registration (setAuthPolicy, setViewingKey)",
     async run(r) {
@@ -102,7 +102,7 @@ export const STEPS: Step[] = [
   },
   {
     id: "deposit", title: "The buyer deposits 0.0005 tBNB", txs: ["deposit"],
-    story: "Money enters the shielded pool. This step is public on purpose, so top up early with a round amount.",
+    story: "Money enters the shielded pool. This step is public on purpose, so top up early with a round amount. Its zero-knowledge proof (Groth16 is the proof system) shows that the note matches the coins sent.",
     seen: "The buyer's wallet and the amount deposited.",
     feature: "Deposit through the Entrypoint with a proof, an encrypted note and an ASP ciphertext",
     async run(r) {

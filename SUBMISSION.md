@@ -6,7 +6,9 @@
 
 **Status: test demo.** The contracts are self-deployed on public BSC testnet and the full flow passed there: [private ticket payment](https://testnet.bscscan.com/tx/0xab5b1a6803b6a2aab606539737e7b689b46cface139c59e2fd66fa5c9645a78d), PoolVault `0x8BD8fa5D0E918E493345a6d3E7E3C685A752F7Ed`. The app, relayer and mock ASP run on your own machine; the [published page](https://chenyiheng162-byte.github.io/hushstub/) replays a real round with no wallet: it verifies the proofs and rebuilds the pool tree in the browser, and checks the [ticket bought in the video](https://testnet.bscscan.com/tx/0x493831fa786258a4abae83273dff785c71f0d08813074a63187a86cfd7dc6fa5) against public BSC testnet.
 
-**User problem:** a paid meetup that takes a plain transfer hands the organiser every buyer's wallet and publishes its revenue and paying wallets. Hushstub takes the payment through Privacy Pools v2; the door learns only that this seat is paid.
+**Why a self-deployed copy:** Privacy Pools v2 has an [official deployment on BNB Chain mainnet](https://docs.privacypools.com/deployments/bnb), but its docs list none for BSC testnet. We tested on BSC testnet with our own copy and 0xbow's mock ASP, which approves everything. This demo therefore has no real anonymity set, and Hushstub has not been run on the official mainnet pool.
+
+**User problem:** a paid meetup that takes a plain transfer hands the organiser every buyer's wallet and publishes its revenue and paying wallets. Hushstub takes the payment through Privacy Pools v2; the door gets a yes or no for the seat, not the buyer's wallet. That holds against an organiser who does not also run the ASP: the ASP can link a ticket to its deposit, and in this demo it is a mock run on the same machine.
 
 **What stays private:** the payment transaction carries no buyer address, organiser address or amount. Deposits, cash-outs and timing are public (full list in the README).
 
@@ -49,4 +51,4 @@
 - The builder does not pass `deploymentBlock` down as the RPC log-scan floor, so note discovery started at block 0; the app supplies its own `ViemRPCInteractor` with `minFromBlock`.
 - Preparing even a self-submitted withdrawal requires a relayer quote, and a plain `WithdrawParams` call without `processorAddress` reverted with `PoolVault_InvalidProcessor` when a relayer was configured.
 - `POOL_VAULT_TRANSACT_ABI` appears in the type exports but is not exported at runtime.
-- There is no official BSC testnet deployment, so a self-deployment was needed.
+- There is no official BSC testnet deployment (the official BNB Chain one is mainnet), so a self-deployment was needed.
