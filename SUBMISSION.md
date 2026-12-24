@@ -14,9 +14,18 @@
 | Privacy design (15%) | Per-seat private invites, never a public fixed-price request; door list kept off chain; the pool address is taken from the host's list, never from the ticket; relayer only forwards `PoolVault.transact`; a plain list of what is still visible (README). |
 | Technical implementation (10%) | Official SDK 1.1.0 and unmodified upstream contracts; no new circuits or cryptography; unit tests for forgeries and an end-to-end script on the fork that also checks the chain data for leaks. |
 
+## What was actually run (2026-12-23)
+
+- Contracts compiled with Foundry 1.7.1 and deployed by script to a local fork of BSC testnet (chain 97).
+- `npm run e2e`: all checks passed (private pay through the relayer, leak checks on 46 transactions, genuine ticket admitted, three forgeries and a second scan rejected, host cash out).
+- The full Host, Guest, Door flow in headless Chrome, with proofs built in the browser. This ran the UI from the Vite dev server; so did the static sample mode check.
+- 10 unit tests for ticket verification passed.
+- `scripts/setup.sh` from a clean clone: the fetch and install steps ran; **its final compile step was not run from the clean clone**.
+- **Not re-run: the production build (`npm run build`) of the final code.** An earlier revision built; run it and click through once before publishing `web/dist`.
+
 ## Demo video
 
-`demo/doorstub-demo.mp4`: silent, English captions, a real screen recording of the app against the local stack.
+`demo/doorstub-demo.mp4`: silent, English captions, a real recording of the app against the local stack (64 s); waits for proofs and transactions are sped up 10x and marked on screen.
 
 ## Honest limits
 
@@ -30,6 +39,8 @@
 
 - `DEFAULT_CIRCUIT_MANIFEST` in 1.1.0 has SHA-256 values without `0x`, and the builder config schema rejects them; the app adds the prefix.
 - The builder does not pass `deploymentBlock` down as the RPC log-scan floor, so note discovery started at block 0; the app supplies its own `ViemRPCInteractor` with `minFromBlock`.
+- Preparing even a self-submitted withdrawal requires a relayer quote, and a plain `WithdrawParams` call without `processorAddress` reverted with `PoolVault_InvalidProcessor` when a relayer was configured.
+- `POOL_VAULT_TRANSACT_ABI` appears in the type exports but is not exported at runtime.
 - There is no official BSC testnet deployment, so a self-deployment was needed.
 
 ## X post draft (not posted)
