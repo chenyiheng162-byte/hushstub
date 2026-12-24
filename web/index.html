@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Doorstub: pay privately, your receipt is your ticket</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<header>
+  <div><h1>Doorstub</h1><p>Pay privately. Your payment receipt is your ticket.</p></div>
+  <nav>
+    <button data-tab="host">1. Host</button><button data-tab="guest">2. Guest</button><button data-tab="door">3. Door</button>
+  </nav>
+</header>
+<div id="banner">Test demo only: local fork of BSC testnet, self-deployed (unofficial) Privacy Pools v2, mock ASP, no real funds. The anonymity set is just this demo.</div>
+<main>
+  <section id="host">
+    <div class="card">
+      <h2>Create an event</h2>
+      <label>Event name <input id="ev-name" value="Friday Solidity Night" maxlength="60"></label>
+      <div class="row"><label>Price (tBNB) <input id="ev-price" value="0.01"></label><label>Seats <input id="ev-seats" type="number" min="1" max="20" value="3"></label></div>
+      <button id="ev-create" class="primary">Issue seats</button>
+      <p class="hint">Each seat gets its own payment request. Send each invite to one person, privately.</p>
+    </div>
+    <div class="card">
+      <h2>Seats</h2>
+      <ul id="ev-list" class="seats"><li class="hint">No event yet.</li></ul>
+      <button id="ev-refresh">Check payments</button> <button id="ev-cash">Cash out one ticket</button> <button id="ev-backup">Download backup</button>
+      <p id="ev-status" class="status"></p>
+    </div>
+  </section>
+  <section id="guest">
+    <div class="card">
+      <h2>Your invite</h2>
+      <textarea id="g-invite" rows="3" placeholder="Paste your private invite"></textarea>
+      <p id="g-summary" class="hint"></p>
+      <div class="row"><button id="g-topup">Top up 0.05 tBNB into the pool</button><button id="g-pay" class="primary" disabled>Pay privately</button></div>
+      <p id="g-status" class="status"></p>
+    </div>
+    <div class="card">
+      <h2>Your ticket</h2>
+      <div id="g-qr" class="qr"></div>
+      <textarea id="g-ticket" rows="6" readonly placeholder="Appears after payment"></textarea>
+      <div class="row"><button id="g-copy">Copy ticket</button><button id="g-chain">What does the public see?</button></div>
+      <pre id="g-public"></pre>
+    </div>
+  </section>
+  <section id="door">
+    <div class="card">
+      <h2>Scan a ticket</h2>
+      <p id="d-event" class="hint"></p>
+      <textarea id="d-ticket" rows="7" placeholder="Paste a ticket"></textarea>
+      <div id="d-samples" class="row"></div>
+      <button id="d-check" class="primary">Check ticket</button>
+      <details><summary>Use a door list from another device</summary><textarea id="d-list" rows="4" placeholder="Paste the host's door list (keep it private)"></textarea></details>
+    </div>
+    <div class="card">
+      <h2>Verdict</h2>
+      <div id="d-verdict" class="verdict">Waiting</div>
+      <ul id="d-checks" class="checks"></ul>
+    </div>
+  </section>
+</main>
+<footer>AI-assisted hackathon build. Built on 0xbow Privacy Pools v2 SDK 1.1.0.</footer>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

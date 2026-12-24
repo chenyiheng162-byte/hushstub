@@ -1,0 +1,6 @@
+node_modules/
+web/dist/
+upstream/
+stack/mock-asp/
+stack/.run/
+*.log

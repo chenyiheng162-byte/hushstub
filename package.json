@@ -1,0 +1,31 @@
+{
+  "name": "doorstub",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "stack": "tsx stack/stack.ts",
+    "build": "vite build web",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "e2e": "tsx test/e2e.ts"
+  },
+  "dependencies": {
+    "@0xbow/privacy-pools-v2-sdk": "1.1.0",
+    "buffer": "6.0.3",
+    "events": "3.3.0",
+    "qrcode-generator": "1.4.4",
+    "viem": "2.45.3"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "^1.7.1",
+    "@foundry-rs/forge": "^1.7.1",
+    "@noble/curves": "2.0.1",
+    "@stellar/stellar-sdk": "14.6.1",
+    "@types/node": "24.10.1",
+    "playwright-core": "1.57.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vite": "7.2.6"
+  }
+}
