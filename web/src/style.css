@@ -36,3 +36,5 @@ nav{flex-wrap:wrap}
 .checks li.skip::before{content:"\2013  ";color:var(--accent)}
 /* On a phone the sticky bar has two rows: keep a step heading clear of it. */
 @media (max-width:560px){.replay>li,#cheats{scroll-margin-top:110px}}
+.tab-offer .status{margin:0}.seats li .row{margin:0;justify-content:flex-end}#try-tab{padding:6px 12px}#d-samples button{font-size:14px}
+@media (max-width:560px){.seats li{flex-wrap:wrap;gap:8px}}

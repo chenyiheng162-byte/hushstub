@@ -1,17 +1,20 @@
 import jsQR from "jsqr";
-import { chainOf, liveLookup, readPayment } from "./live.ts";
+import { chainOf, liveLookup, readPayment, RPCS } from "./live.ts";
 import { mountOfficial } from "./official/ui.ts";
 import { mountReplay } from "./replay/ui.ts";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { commitmentOf, isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
-const load = <T>(k: string): T | undefined => { const v = localStorage.getItem(`hushstub:${k}`); return v ? (JSON.parse(v) as T) : undefined; };
-const save = (k: string, v: unknown) => localStorage.setItem(`hushstub:${k}`, JSON.stringify(v));
+/** The chain inside a tab is gone after a reload, so what belongs to it must not outlive the page either. */
+let memory: Map<string, string> | undefined;
+const load = <T>(k: string): T | undefined => { const v = memory ? memory.get(k) : localStorage.getItem(`hushstub:${k}`); return v ? (JSON.parse(v) as T) : undefined; };
+const save = (k: string, v: unknown) => { const text = JSON.stringify(v); if (memory) memory.set(k, text); else localStorage.setItem(`hushstub:${k}`, text); };
+const forget = (k: string) => { memory?.delete(k); if (!memory) localStorage.removeItem(`hushstub:${k}`); };
 const el = (tag: string, text = "", cls = "") => Object.assign(document.createElement(tag), { textContent: text, className: cls });
 const b64 = { enc: (v: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(v)))), dec: <T>(s: string) => JSON.parse(decodeURIComponent(escape(atob(s)))) as T };
 
@@ -28,7 +31,7 @@ function session(role: "host" | "guest") {
   if (!s) {
     const id = load<Identity>(key) ?? newIdentity();
     save(key, id);
-    sessions.set(key, (s = openSession(cfg!, id, `hushstub-${key}`)));
+    sessions.set(key, (s = openSession(cfg!, id, memory ? undefined : `hushstub-${key}`)));
   }
   return s;
 }
@@ -98,6 +101,14 @@ function renderEvent() {
         void copyText(action, code);
       };
     }
+    if (memory && !count) {
+      const go = el("button", "Open as the guest", "primary");
+      go.dataset.guest = String(inv.seat);
+      go.onclick = () => { field("g-invite").value = b64.enc(inv); summarize(); show("guest"); };
+      const both = el("span", "", "row");
+      both.append(action, go);
+      action = both;
+    }
     const until = slot.expiresAt && !count && !expired ? ` · pay by ${when(slot.expiresAt)}` : "";
     li.append(el("span", `Seat ${inv.seat} · ${formatEther(BigInt(ev.door.price))} tBNB${until}`), action);
     return li;
@@ -112,6 +123,7 @@ $("ev-create").onclick = (e) => busy("ev-status", e.target as HTMLElement, async
   save(eventKey(), { ...made, paid: {} });
   renderEvent();
   say(`${seats} seats issued. Invites are valid for 7 days. The host needs no gas and no registration.`);
+  if (memory) $("ev-list").scrollIntoView({ block: "center", behavior: "smooth" });
 });
 $("ev-refresh").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
   const ev = load<Event_>(eventKey());
@@ -192,13 +204,26 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
   save(noteKey(), res.change ?? { commitment: "0", value: "0" });
   save(boughtKey(), { ...load<Record<string, Ticket>>(boughtKey()), [String(invite.request.noteAddressHashes[0])]: res.ticket });
   showTicket(res.ticket);
-  say("Paid privately. This ticket is your receipt.");
+  say(memory ? "Paid privately. This ticket is your receipt: take it to the door." : "Paid privately. This ticket is your receipt.");
+  $("g-door").hidden = !memory;
 }).then(summarize);
+$("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
 $("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
 $("g-chain").onclick = async () => {
   if (!paidTx) return;
   const tx = await publicClient(cfg!).getTransaction({ hash: paidTx });
-  $("g-public").textContent = `sender   ${tx.from}  (relayer)\nto       ${tx.to}  (PoolVault)\nvalue    ${tx.value}\ncalldata ${tx.input.slice(0, 400)}…\n\nNo guest address, no host address, no amount.`;
+  const receipt = await publicClient(cfg!).getTransactionReceipt({ hash: paidTx });
+  const bytes = [tx.input, ...receipt.logs.flatMap((l) => [...l.topics, l.data])].join(" ").toLowerCase();
+  const search = (what: string, hex: string) => `${what.padEnd(28)}${bytes.includes(hex.toLowerCase()) ? "FOUND" : "not found"}`;
+  const ticket = JSON.parse(field("g-ticket").value) as Ticket;
+  const word = (v: string) => BigInt(v).toString(16).padStart(64, "0");
+  $("g-public").textContent = [`sender   ${tx.from}  (relayer)`, `to       ${tx.to}  (PoolVault)`, `value    ${tx.value}`, "",
+    `Searched in the calldata (${(tx.input.length - 2) / 2} bytes) and ${receipt.logs.length} event logs:`,
+    search("guest's wallet address", (await session("guest")).address.slice(2)),
+    // Host and guest share this browser only in the demo.
+    ...(load(eventKey()) ? [search("host's wallet address", (await session("host")).address.slice(2))] : []),
+    search("ticket price", word(ticket.value)), search("ticket's seat slot", word(ticket.noteAddressHash)), search("ticket's label", word(ticket.label)),
+    "", `calldata ${tx.input.slice(0, 400)}…`].join("\n");
 };
 
 // ---- door
@@ -273,7 +298,7 @@ $("d-camera").onclick = async () => {
 $("d-reset").onclick = () => {
   const d = doorList();
   sampleUsed = [];
-  if (d) localStorage.removeItem(`hushstub:used-${d.poolVault}`);
+  if (d) forget(`used-${d.poolVault}`);
   clearVerdict();
 };
 
@@ -308,21 +333,74 @@ $("sc-read").onclick = (e) => busy("sc-out", e.target as HTMLElement, async (say
   say("Reading BSC testnet…");
   say((await (sample?.payment ? readPayment(sample.payment, BigInt(sample.door.price)) : readPayment())).join("\n"));
 });
-/** Host and Guest need the local stack, so on the static page each points at its part of the recording. */
-async function linkChapters() {
-  const at = (await (await fetch("./chapters.json")).json()) as Record<"host" | "guest", number>;
+/** Host and Guest start a chain in this tab, or show their part of the recording. */
+const tabOff = ["ev-create", "ev-refresh", "ev-cash", "ev-door", "ev-backup", "g-topup", "g-pay", "g-copy", "g-chain"];
+async function offerTab() {
+  const at = await fetch("./chapters.json").then((r) => r.json()).catch(() => ({})) as Partial<Record<"host" | "guest", number>>;
   for (const tab of ["host", "guest"] as const) {
-    const watch = el("button", "Watch this step in the video", "primary");
-    watch.onclick = () => {
-      const v = $<HTMLVideoElement>("sc-video");
-      v.currentTime = at[tab];
-      v.scrollIntoView({ block: "center" });
-      void v.play();
-    };
-    const note = el("div", "", "step");
-    note.append(el("p", "This step needs the local stack (two commands after setup, see GitHub), so its buttons are off here."), watch);
+    const note = el("div", "", "step tab-offer"), row = el("div", "", "row"), status = el("p", "", "status");
+    status.id = `tab-status-${tab}`;
+    const begin = el("button", "Start a practice chain in this tab", "primary") as HTMLButtonElement;
+    begin.onclick = () => openTabChain(begin, status.id);
+    row.append(begin);
+    if (at[tab] !== undefined) {
+      const watch = el("button", "Watch this step in the video");
+      watch.onclick = () => {
+        const v = $<HTMLVideoElement>("sc-video");
+        v.currentTime = at[tab]!;
+        v.scrollIntoView({ block: "center" });
+        void v.play();
+      };
+      row.append(watch);
+    }
+    note.append(el("p", "Sell a ticket, buy it and check it yourself, with no wallet and no test coins. This tab copies our pool's contracts from public BSC testnet and runs them privately: the proofs and contract checks are real, the money is not, and nothing is sent to a public chain. Paying downloads about 25 MB of circuits."), row, status);
     $(tab).querySelector(".card")!.prepend(note);
   }
+}
+async function openTabChain(button: HTMLButtonElement, statusId: string) {
+  const all = document.querySelectorAll<HTMLButtonElement>(".tab-offer .primary");
+  await busy(statusId, button, async (say) => {
+    all.forEach((b) => (b.disabled = true));
+    try {
+      say("Reading our pool's contracts from public BSC testnet");
+      const [{ openTab, publicRpc }, snapshot] = await Promise.all([import("./tab/backend.ts"), fetch("./tab.json").then((r) => r.json())]);
+      const tab = await openTab(snapshot, publicRpc(RPCS));
+      let size: number;
+      try { size = await tab.chain.state.warm(); } catch (e) { tab.close(); throw e; }
+      memory = new Map();
+      cfg = tab.cfg;
+      cfg.warm!(["deposit", "transact_1x2"], () => {}).catch(() => {}); // a head start; a failed file is asked for again when it is needed
+      document.querySelectorAll(".tab-offer").forEach((n) => n.remove());
+      for (const id of tabOff) field(id).disabled = false;
+      $("ev-backup").hidden = true; // nothing here is worth keeping
+      $("d-intro").hidden = true; // it describes the recorded ticket
+      $("d-samples").replaceChildren();
+      field("d-ticket").value = "";
+      clearVerdict();
+      $("banner").textContent = `Practice chain in this tab, copied from BSC testnet at block ${snapshot.block.toLocaleString("en-US")} (${Math.round(size / 1024)} KB of contract code). Mock ASP, relayer and faucet run here too. No real money; reloading forgets everything.`;
+      document.body.dataset.tab = "1";
+      summarize();
+      if (statusId.endsWith("host")) $("ev-status").textContent = "Ready. Issue seats to begin.";
+      else { show("host"); $("ev-status").textContent = "Ready. Issue seats first, then open one as the guest."; }
+    } finally { all.forEach((b) => (b.disabled = false)); }
+  });
+}
+/** In the tab chain the fakes are made from the ticket the visitor just bought. */
+function fakes() {
+  const real = JSON.parse(field("g-ticket").value) as Ticket, seats = doorList()!.seats, other = seats.find((s) => s.seat !== real.seat);
+  const made: Record<string, Ticket> = { "Your ticket": real, "Edit the amount": { ...real, value: String(BigInt(real.value) + 1n) },
+    ...(other ? { [`Move it to seat ${other.seat}`]: { ...real, seat: other.seat, noteAddressHash: other.noteAddressHash } } : {}) };
+  const invented = el("button", "Invent a payment");
+  invented.onclick = async () => {
+    const t = { ...real, label: "0x1234" };
+    field("d-ticket").value = JSON.stringify({ ...t, commitment: String(commitmentOf(await poseidon(), t)) });
+    $("d-check").click();
+  };
+  $("d-samples").replaceChildren(...Object.entries(made).map(([name, t]) => {
+    const b = el("button", name);
+    b.onclick = () => scanned(JSON.stringify(t));
+    return b;
+  }), invented);
 }
 
 mountOfficial($("official"));
@@ -340,11 +418,12 @@ async function start() {
   } catch {
     sample = await (await fetch("./sample.json")).json();
     $("banner").textContent = sample!.payment
-      ? "Test demo, no real money. This page replays and checks a real round on public BSC testnet; selling and paying need the local stack. Self-deployed (unofficial) Privacy Pools v2, mock ASP."
+      ? "Test demo, no real money. This page replays and checks a real round on public BSC testnet; to sell and buy a ticket yourself, open Host and start a practice chain in this tab. Self-deployed (unofficial) Privacy Pools v2, mock ASP."
       : "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";
     if (sample!.payment) $<HTMLAnchorElement>("sc-link").href = `https://testnet.bscscan.com/tx/${sample!.payment}`;
-    await linkChapters().catch(console.error);
-    for (const id of ["ev-create", "ev-refresh", "ev-cash", "ev-door", "ev-backup", "g-topup", "g-pay", "g-copy", "g-chain"]) field(id).disabled = true;
+    await offerTab();
+    for (const id of tabOff) field(id).disabled = true;
+    $("try-tab").onclick = () => { show("host"); document.querySelector<HTMLElement>("#host .tab-offer .primary")?.click(); };
     $("d-samples").replaceChildren(...Object.entries(sample!.tickets).map(([name, t]) => {
       const b = el("button", `Sample: ${name}`);
       b.onclick = () => { field("d-ticket").value = JSON.stringify(t); clearVerdict(); };

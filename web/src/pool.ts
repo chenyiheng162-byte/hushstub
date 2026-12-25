@@ -11,8 +11,10 @@ export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Hex;
 export interface StackConfig {
   chainId: number; base: string; relayer: Address; deploymentBlock: number;
   poolAddress: Address; entrypointAddress: Address; keystoreAddress: Address; aspRegistryAddress: Address;
-  /** "testnet" means the public chain 97 with a fixed self-deployment; otherwise a local fork. */
-  network?: "fork" | "testnet";
+  /** "testnet" means the public chain 97 with a fixed self-deployment; "tab" a private copy inside this browser tab; otherwise a local fork. */
+  network?: "fork" | "testnet" | "tab";
+  /** Fetch circuit files before a proof needs them. Only the tab has this; the local stack fetches them when it starts. */
+  warm?(circuits: string[], say: (s: string) => void): Promise<void>;
 }
 export interface Identity { walletKey: Hex; privateNullifyingKey: Hex; privateRevocableKey: Hex; viewingPrivateKey: Hex }
 export interface Invite {
@@ -30,7 +32,7 @@ export const newIdentity = (): Identity => ({
 });
 
 const chainFor = (cfg: StackConfig) => defineChain({
-  id: cfg.chainId, name: cfg.network === "testnet" ? "BSC testnet" : "BSC testnet (local fork)", nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
+  id: cfg.chainId, name: cfg.network === "testnet" ? "BSC testnet" : cfg.network === "tab" ? "BSC testnet (copy in this tab)" : "BSC testnet (local fork)", nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
   rpcUrls: { default: { http: [`${cfg.base}/rpc`] } },
 });
 export const publicClient = (cfg: StackConfig) =>
@@ -97,6 +99,7 @@ export async function topUp(cfg: StackConfig, guest: Session, amount: bigint, sa
   await api(cfg, "/faucet", { address: guest.address, amount });
   say("Registering keys in the Keystore");
   await guest.session.registerKeystore();
+  await cfg.warm?.(["deposit"], say);
   say(`Depositing ${formatEther(amount)} tBNB into the pool (first run downloads the circuits)`);
   const dep = await guest.session.prepareDeposit({ tokenId: NATIVE, value: toHex(amount) });
   await guest.session.executeDeposit(dep);
@@ -111,6 +114,7 @@ export async function topUp(cfg: StackConfig, guest: Session, amount: bigint, sa
 export async function payInvite(cfg: StackConfig, guest: Session, invite: Invite, inputCommitment: string, say: (s: string) => void) {
   if (invite.chainId !== cfg.chainId || invite.poolVault.toLowerCase() !== cfg.poolAddress.toLowerCase())
     throw new Error("This invite is for another chain or pool");
+  await cfg.warm?.(["transact_1x2"], say); // one note in; the price and the change out
   say("Building the zero-knowledge transfer proof in this browser");
   const prepared = await guest.session.prepareFulfillPaymentRequest({
     paymentRequest: invite.request, inputCommitments: [inputCommitment],
@@ -144,6 +148,7 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   await api(cfg, "/faucet", { address: host.address, amount: 0n }); // gas only
   say("Registering the host's keys (needed to spend, not to receive)");
   await host.session.registerKeystore().catch((e: Error) => { if (!/already/i.test(`${e.name} ${e.message}`)) throw e; });
+  await cfg.warm?.([`transact_${notes.length}x1`], say);
   say(`Proving and withdrawing ${notes.length} ticket note(s) in one transaction`);
   await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
     recipientAddress: host.address, processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender

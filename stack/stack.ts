@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http, parseEther, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
-import { DEFAULT_CIRCUIT_MANIFEST } from "@0xbow/privacy-pools-v2-sdk";
 import { startEvmMockAsp } from "./mock-asp/evm/startEvmMockAsp.js";
 import type { StackConfig } from "../web/src/pool.ts";
+import { circuitCids, circuitUrl } from "../web/src/circuits.ts";
+import { freeQuote } from "../web/src/relayer-quote.ts";
 import { deployContracts, readKey, type Deployment } from "./deploy-lib.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,29 +23,20 @@ const bin = (env: string, name: string) => process.env[env] ?? join(root, "node_
 const FORK = process.env.FORK_RPC ?? "https://bsc-testnet-rpc.publicnode.com";
 
 // Circuit files come from the pinned upstream commit (IPFS gateways rate-limit) and are cached locally.
-// The SDK still checks every file against its own pinned hashes, so this server does not have to be trusted.
-// The .wasm and .zkey files are in Git LFS ("media" host); the verification keys are ordinary files.
-const PINNED = "0xbow-io/privacy-pools-v2-monorepo";
-const COMMIT = "61fac03acd1fc306164ddc234f7fac4147d04493/packages/circuits/build";
 async function circuitFile(cid: string): Promise<Buffer | undefined> {
-  for (const [name, c] of Object.entries(DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>)) {
-    const path = c.wasm === cid ? `${name}/${name}_js/${name}.wasm` : c.provingKey === cid ? `${name}/groth16_pkey.zkey`
-      : c.verificationKey === cid ? `${name}/groth16_vkey.json` : undefined;
-    if (!path) continue;
-    const dir = join(root, "stack/.run/circuits");
-    const file = join(dir, cid);
-    if (!existsSync(file)) {
-      const r = await fetch(path.endsWith(".json") ? `https://raw.githubusercontent.com/${PINNED}/${COMMIT}/${path}`
-        : `https://media.githubusercontent.com/media/${PINNED}/${COMMIT}/${path}`);
-      if (!r.ok) throw new Error(`circuit download failed: ${r.status} ${path}`);
-      mkdirSync(dir, { recursive: true });
-      const tmp = `${file}.${randomBytes(4).toString("hex")}`;
-      writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
-      renameSync(tmp, file);
-    }
-    return readFileSync(file);
+  const url = circuitUrl(cid);
+  if (!url) return undefined;
+  const dir = join(root, "stack/.run/circuits");
+  const file = join(dir, cid);
+  if (!existsSync(file)) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`circuit download failed: ${r.status} ${url}`);
+    mkdirSync(dir, { recursive: true });
+    const tmp = `${file}.${randomBytes(4).toString("hex")}`;
+    writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+    renameSync(tmp, file);
   }
-  return undefined;
+  return readFileSync(file);
 }
 
 function run(cmd: string, args: string[], cwd: string): Promise<string> {
@@ -60,9 +52,7 @@ function run(cmd: string, args: string[], cwd: string): Promise<string> {
 /** Fetch the circuits the demo uses before anyone is waiting on them (SDK fetches time out quickly). */
 async function warmCircuits(log: (s: string) => void) {
   log("checking circuit files (first run downloads them)");
-  const manifest = DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>;
-  for (const name of ["deposit", "transact_1x1", "transact_1x2", "transact_2x1"])
-    for (const kind of ["wasm", "provingKey", "verificationKey"]) await circuitFile(manifest[name][kind]);
+  for (const name of ["deposit", "transact_1x1", "transact_1x2", "transact_2x1"]) for (const cid of circuitCids(name)) await circuitFile(cid);
 }
 
 export interface StackOptions { deployment?: Deployment; keyFile?: string; rpcUrl?: string }
@@ -175,19 +165,8 @@ export async function startStack(port = Number(process.env.PORT ?? 8788), log: (
             return send(res, 200, { ok: true });
           }
           if (url.pathname === "/approve") { await asp.approveLabel(data.label); return send(res, 200, { ok: true }); }
-          // The SDK asks every configured relayer for a quote before proving. This demo relayer charges nothing.
-          if (url.pathname === `/relayer/v1/quote/evm/97/transfer`) {
-            return send(res, 200, { txCost: "0", gasPrice: "0", feeAmount: "0", feeCommitment: { data: "0x00",
-              asset: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", expiration: Date.now() + 600_000, feeAmount: "0", signedRelayerCommitment: "0x00" } });
-          }
-          // Withdrawals are self-submitted by the host, but the SDK still wants a quote to prepare one.
-          if (url.pathname === `/relayer/v1/quote/evm/97/receive`) {
-            const amount = String(BigInt(data.amount ?? 0));
-            const zero = { asset: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", feeAmount: "0" };
-            return send(res, 200, { txCost: "0", gasPrice: "0", feeAmount: "0", amountSent: amount, amountReceived: amount,
-              feeCommitment: { ...zero, data: "0x00", expiration: Date.now() + 600_000, signedRelayerCommitment: "0x00",
-                recipient: data.recipient ?? data.recipientAddress ?? relayerAddress, amountSent: amount, amountReceived: amount, extraGas: false } });
-          }
+          const quote = freeQuote(url.pathname, data, relayerAddress);
+          if (quote) return send(res, 200, quote);
           if (url.pathname === "/relay") {
             const { to, data: calldata, value } = data.tx ?? {};
             if (String(to).toLowerCase() !== addr.poolAddress.toLowerCase() || !transactSelectors.includes(String(calldata).slice(0, 10) as Hex) || BigInt(value ?? 0) !== 0n)

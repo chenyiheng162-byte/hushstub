@@ -18,7 +18,7 @@
 |---|---|
 | Real-world usefulness (30%) | Paid meetups and workshops: a direct transfer shows the organiser the buyer's wallet and publishes the guest list and revenue. Hushstub keeps buyer, amount and organiser off the payment transaction and still gives a door check (deposits and cash-outs stay public). It covers the whole job: issue seats, sell, admit one person per seat, reconcile, cash out. |
 | Privacy Pools v2 features (25%) | Payment requests (one per seat, recipient unregistered and gasless), Keystore registration, deposit with ASP screening, private transfer through a relayer as processor, note discovery by request tag, receipt-style commitment verification, request expiry, multi-note withdrawal. |
-| User experience (20%) | A judge needs no wallet: the published page walks a real testnet round step by step, with explorer links and in-browser checks, then lets them try to cheat. The app has three tabs: Host, Guest, Door. Invite in, QR ticket out, scanned at the door from an image or camera, one-word verdict ADMIT / REJECT with each check listed. The door needs no wallet and no gas. |
+| User experience (20%) | A judge needs no wallet, not even to buy: **Sell yourself a ticket** starts a private copy of our testnet pool in the browser tab, where the visitor issues seats, pays with real proofs checked by the real contract code, is admitted, tries fakes and cashes out. Nothing goes to a public chain. The page also walks a real testnet round step by step, with explorer links and in-browser checks, then lets them try to cheat. The app has three tabs: Host, Guest, Door. Invite in, QR ticket out, scanned at the door from an image or camera, one-word verdict ADMIT / REJECT with each check listed. The door needs no wallet and no gas. |
 | Privacy design (15%) | Per-seat private invites, never a public fixed-price request; door list kept off chain; the pool address is taken from the host's list, never from the ticket; relayer only forwards `PoolVault.transact`; a plain list of what is still visible (README). |
 | Technical execution (10%) | Official SDK 1.1.0 and unmodified upstream contracts; no new circuits or cryptography; unit tests for forgeries and an end-to-end script on the fork that also checks the chain data for leaks. |
 
@@ -27,7 +27,8 @@
 - `npm run typecheck`, 40 tests (18 on the replay, against saved testnet transactions; 7 on the official pool, against a saved mainnet transaction) and `npm run build`: passed.
 - `scripts/replay-check.ts`: the built page in headless Chrome, all replay steps passed against public RPCs; with the RPCs blocked, or accepting requests and never answering, it fell back to the saved copy and marked chain reads "not checked".
 - `scripts/official-check.ts`: the "Official pool" tab in headless Chrome against BNB Chain mainnet, all 12 checks passed; with the RPCs blocked or silent it marked the 9 chain reads "not checked". Read-only.
-- `REHEARSE=1 npm run e2e`: all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 49 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
+- `npm run tab`: the practice chain, a whole round in Node and then in headless Chrome at 390 and 1280 px: issue, top up, pay, admit, four fakes and a second scan rejected, cash out. The only calls to the public testnet were reads. With the RPCs blocked the page says so and can be tried again.
+- `REHEARSE=1 npm run e2e` (not run again since the practice chain was added): all checks passed. A signed deployment with a throwaway key onto a local fork of BSC testnet (chain 97), private pay through the relayer, leak checks on 49 transactions, three forgeries and a second scan rejected, the same seat paid twice turned away, two ticket notes cashed out in one withdrawal.
 - `npm run record`: the whole Host, Guest, Door flow in headless Chrome on the production build, including reading the ticket from a QR image, the live testnet read on the built static page, plus the static sample mode (re-recorded 24 December).
 - `scripts/setup.sh` from a clean clone: passed, followed by the typecheck, tests, build, rehearsal and recording above.
 - Public BSC testnet (24 December): `npm run deploy`, then `npm run e2e` with small amounts: all checks passed. Two earlier runs stopped at a later step because the test wallet ran out of tBNB.
@@ -42,7 +43,7 @@
 
 - Testnet or local fork only, self-deployed unofficial contracts, mock ASP that approves everything, demo relayer and faucet.
 - A demo pool gives no real anonymity. Tickets are bearer items. The used-ticket list is per browser.
-- The static page cannot issue or pay: it replays and checks a recorded testnet round. The video predates the replay tab.
+- The static page cannot issue or pay on a public chain: its practice chain is private to the tab, with a mock ASP and relayer in the same tab. The video predates the replay tab and the practice chain.
 - Upstream contracts are BUSL-1.1: non-production use only.
 - Built with AI assistance.
 

@@ -10,10 +10,15 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "e2e": "tsx test/e2e.ts",
+    "tab": "tsx scripts/tab-check.ts",
     "record": "tsx scripts/record.ts"
   },
   "dependencies": {
     "@0xbow/privacy-pools-v2-sdk": "1.1.0",
+    "@ethereumjs/common": "10.2.0",
+    "@ethereumjs/evm": "10.2.0",
+    "@ethereumjs/statemanager": "10.2.0",
+    "@ethereumjs/util": "10.2.0",
     "buffer": "6.0.3",
     "events": "3.3.0",
     "jsqr": "1.4.0",
