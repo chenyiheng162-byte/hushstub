@@ -25,7 +25,7 @@ Open the [live page](https://chenyiheng162-byte.github.io/hushstub/) and press *
 
 ### Sell and buy a ticket yourself, still without a wallet
 
-Press **Sell yourself a ticket** (or **Start a practice chain in this tab** under Host or Guest). You are then the host, the guest and the door: issue seats, top up, pay privately, get admitted, try four fakes, cash out.
+Press **Sell yourself a ticket** (or **Start a practice chain in this tab** under Host or Guest). You are then the host, the guest and the door: issue seats, top up, pay privately, get admitted, try three fakes and the same ticket twice, cash out.
 
 - **What runs:** a JavaScript EVM in your tab ([ethereumjs](https://github.com/ethereumjs/ethereumjs-monorepo)) with the code of our BSC testnet contracts, fetched from a public RPC and compared with pinned hashes. The unmodified SDK makes the proofs in your browser and those contracts check them: a payment sent twice, or one whose proof was made for something else, reverts there as it would on BSC testnet.
 - **What is simulated:** the chain itself is private to the tab and has one block per transaction. The mock ASP, relayer and faucet run in the same tab, and test money comes from nowhere. Nothing is sent to a public chain, no transaction exists on BscScan, and reloading the page forgets everything.
