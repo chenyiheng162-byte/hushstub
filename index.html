@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hushstub: pay privately, your receipt is your ticket</title>
 <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-DmoyoAow.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-B1gUURNH.css">
+  <script type="module" crossorigin src="./assets/index-C9SqcjMu.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-pLnmV8oo.css">
 </head>
 <body>
 <header>
@@ -21,6 +21,7 @@
     <div class="card intro">
       <h2>Replay one private ticket sale. No wallet needed.</h2>
       <p>Pay for a meetup by plain transfer and the organiser learns your wallet. Here the buyer pays through Privacy Pools v2 and the payment receipt is the ticket. This replays our own test run and sells you nothing: your browser fetches it from public BSC testnet and verifies the proofs itself.</p>
+      <p>Or be the host, the guest and the door yourself, on a private copy of the pool in this tab: <button id="try-tab">Sell yourself a ticket</button></p>
     </div>
     <div class="card" id="replay-bounds">
       <h2>What is real here, and what is not</h2>
@@ -58,7 +59,7 @@
       <h2>Your ticket</h2>
       <div id="g-qr" class="qr"></div>
       <textarea id="g-ticket" rows="6" readonly placeholder="Appears after payment"></textarea>
-      <div class="row"><button id="g-copy">Copy ticket</button><button id="g-chain">What does the public see?</button></div>
+      <div class="row"><button id="g-door" class="primary" hidden>Take it to the door</button><button id="g-copy">Copy ticket</button><button id="g-chain">What does the public see?</button></div>
       <pre id="g-public"></pre>
     </div>
   </section>
