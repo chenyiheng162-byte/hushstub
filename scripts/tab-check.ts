@@ -92,6 +92,12 @@ try {
     await page.click('nav button[data-tab="host"]');
     await page.click("#ev-refresh");
     await status("ev-status", /1 of 2 seats paid/);
+    // The other seat, still unpaid: nothing of the first ticket may be left on the guest's screen.
+    await page.click('button[data-guest="2"]');
+    assert.deepEqual([await page.inputValue("#g-ticket"), await page.textContent("#g-status"), await page.locator("#g-qr svg").count(), await page.isVisible("#g-door")], ["", "", 0, false]);
+    await page.click("#g-chain");
+    await status("g-public", /Pay for a seat first/);
+    await page.click('nav button[data-tab="host"]');
     await page.click("#ev-cash");
     await status("ev-status", /Withdrew|Failed/);
     assert.match((await page.textContent("#ev-status"))!, /Withdrew 0.01 tBNB/);

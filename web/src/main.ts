@@ -104,7 +104,7 @@ function renderEvent() {
     if (memory && !count) {
       const go = el("button", "Open as the guest", "primary");
       go.dataset.guest = String(inv.seat);
-      go.onclick = () => { field("g-invite").value = b64.enc(inv); summarize(); show("guest"); };
+      go.onclick = () => { field("g-invite").value = b64.enc(inv); $("g-status").textContent = ""; $("g-public").textContent = ""; summarize(); show("guest"); };
       const both = el("span", "", "row");
       both.append(action, go);
       action = both;
@@ -154,7 +154,8 @@ $("ev-backup").onclick = () => {
 };
 
 // ---- guest
-let paidTx: `0x${string}` | undefined;
+/** Payments sent from this page, by seat slot. */
+const paidTx = new Map<string, `0x${string}`>();
 interface Balance { commitment: string; value: string }
 const readInvite = () => b64.dec<Invite>(field("g-invite").value.trim());
 const noteKey = () => `balance-${cfg!.poolAddress}`;
@@ -169,7 +170,8 @@ function summarize() {
     const expiresAt = invite.request.expiresAt as string | undefined;
     const bought = load<Record<string, Ticket>>(boughtKey())?.[String(invite.request.noteAddressHashes[0])];
     const balance = BigInt(load<Balance>(noteKey())?.value ?? 0);
-    if (bought) { showTicket(bought); note = "already paid from this browser, your ticket is below"; }
+    if (!bought) clearTicket(); // the last ticket is not this invite's
+    if (bought) { showTicket(bought); $("g-door").hidden = !memory; note = "already paid from this browser, your ticket is below"; }
     else if (isExpired(expiresAt)) note = "this invite expired, ask the host for a new one";
     else {
       canPay = balance >= price;
@@ -188,6 +190,12 @@ $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (s
   save(noteKey(), { commitment: note.commitment, value: note.value });
   say("Shielded balance ready. Top up early: deposits are public, and timing can give you away.");
 }).then(summarize);
+function clearTicket() {
+  field("g-ticket").value = "";
+  $("g-qr").replaceChildren();
+  $("g-public").textContent = "";
+  $("g-door").hidden = true;
+}
 function showTicket(t: Ticket) {
   const text = JSON.stringify(t);
   field("g-ticket").value = text;
@@ -199,7 +207,7 @@ function showTicket(t: Ticket) {
 $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
   const invite = readInvite();
   const res = await payInvite(cfg!, await session("guest"), invite, load<Balance>(noteKey())!.commitment, say);
-  paidTx = res.hash;
+  paidTx.set(res.ticket.noteAddressHash, res.hash);
   document.body.dataset.payment = res.hash;
   save(noteKey(), res.change ?? { commitment: "0", value: "0" });
   save(boughtKey(), { ...load<Record<string, Ticket>>(boughtKey()), [String(invite.request.noteAddressHashes[0])]: res.ticket });
@@ -210,12 +218,13 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
 $("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
 $("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
 $("g-chain").onclick = async () => {
-  if (!paidTx) return;
-  const tx = await publicClient(cfg!).getTransaction({ hash: paidTx });
-  const receipt = await publicClient(cfg!).getTransactionReceipt({ hash: paidTx });
+  const text = field("g-ticket").value, hash = text && paidTx.get((JSON.parse(text) as Ticket).noteAddressHash);
+  if (!hash) return void ($("g-public").textContent = text ? "This ticket was paid before the page was loaded, so its transaction is not known here." : "Pay for a seat first.");
+  const tx = await publicClient(cfg!).getTransaction({ hash });
+  const receipt = await publicClient(cfg!).getTransactionReceipt({ hash });
   const bytes = [tx.input, ...receipt.logs.flatMap((l) => [...l.topics, l.data])].join(" ").toLowerCase();
   const search = (what: string, hex: string) => `${what.padEnd(28)}${bytes.includes(hex.toLowerCase()) ? "FOUND" : "not found"}`;
-  const ticket = JSON.parse(field("g-ticket").value) as Ticket;
+  const ticket = JSON.parse(text) as Ticket;
   const word = (v: string) => BigInt(v).toString(16).padStart(64, "0");
   $("g-public").textContent = [`sender   ${tx.from}  (relayer)`, `to       ${tx.to}  (PoolVault)`, `value    ${tx.value}`, "",
     `Searched in the calldata (${(tx.input.length - 2) / 2} bytes) and ${receipt.logs.length} event logs:`,
