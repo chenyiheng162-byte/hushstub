@@ -29,7 +29,7 @@ Press **Sell yourself a ticket** (or **Start a practice chain in this tab** unde
 
 - **What runs:** a JavaScript EVM in your tab ([ethereumjs](https://github.com/ethereumjs/ethereumjs-monorepo)) with the code of our BSC testnet contracts, fetched from a public RPC and compared with pinned hashes. The unmodified SDK makes the proofs in your browser and those contracts check them: a payment sent twice, or one whose proof was made for something else, reverts there as it would on BSC testnet.
 - **What is simulated:** the chain itself is private to the tab and has one block per transaction. The mock ASP, relayer and faucet run in the same tab, and test money comes from nowhere. Nothing is sent to a public chain, no transaction exists on BscScan, and reloading the page forgets everything.
-- **Cost:** about 25 MB of circuit files for a first ticket, about 20 MB more to cash out. In headless tests on a heavily loaded laptop a ticket was paid between 16 and 92 seconds after starting; most of that is proving and downloading.
+- **Cost:** about 25 MB of circuit files for a first ticket, about 20 to 30 MB more to cash out. In headless tests on a heavily loaded laptop a ticket was paid between 16 seconds and a little over 2 minutes after starting; most of that is proving and downloading.
 
 `npm run build && npm run tab` runs the round in Node and then in headless Chrome at phone and desktop width. `web/public/tab.json` (event logs, storage slots and code hashes at one block) is written by `scripts/tab-snapshot.ts`.
 
