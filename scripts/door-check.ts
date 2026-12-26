@@ -114,6 +114,15 @@ try {
   assert.equal(await verdict(page), "ADMIT", "a check that could not be made must not use up the seat");
   console.log("ok: an unreachable chain is not a REJECT");
 
+  await page.click('nav button[data-tab="guest"]');
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("refused")); });
+  const asked = page.waitForEvent("dialog").then(async (d) => { const offered = d.defaultValue(); await d.dismiss(); return offered; });
+  await page.evaluate(() => { (document.getElementById("g-ticket") as HTMLTextAreaElement).value = "a ticket"; });
+  await page.click("#g-copy");
+  assert.equal(await asked, "a ticket", "the text is offered for copying by hand");
+  await page.waitForFunction(() => document.getElementById("g-copy")!.textContent === "Copy failed");
+  console.log("ok: a refused copy is not called Copied");
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
