@@ -190,47 +190,86 @@ $("ev-backup").onclick = () => {
 const paidTx = new Map<string, `0x${string}`>();
 interface Balance { commitment: string; value: string }
 const readInvite = () => {
-  const invite = b64.dec<Invite>(field("g-invite").value.trim());
-  if (!isInvite(invite)) throw new Error("That is not an invite. Paste the whole invite code the host sent.");
-  return invite;
+  let invite: unknown;
+  try { invite = b64.dec<Invite>(field("g-invite").value.trim()); }
+  catch { throw new Error("That is not an invite. Paste the whole invite code the host sent."); }
+  // Chain, pool, token and amount are checked here, before any money moves.
+  const problem = inviteProblem(invite, cfg && { chainId: cfg.chainId, poolVault: cfg.poolAddress });
+  if (problem) throw new Error(problem);
+  return invite as Invite;
 };
 const noteKey = () => `balance-${cfg!.poolAddress}`;
+const balanceOf = () => (cfg ? BigInt(load<Balance>(noteKey())?.value ?? 0) : 0n);
 /** Tickets already bought in this browser, by seat slot, so one invite is not paid twice. */
 const boughtKey = () => `bought-${cfg!.poolAddress}`;
 function summarize() {
-  let invite: Invite | undefined;
-  try { invite = readInvite(); } catch { /* empty or partial paste */ }
-  let note = "", canPay = false, price = 0n;
+  let invite: Invite | undefined, problem = "";
+  try { invite = readInvite(); } catch (e) { problem = (e as Error).message; }
+  let note = "", canPay = false, price = 0n, bought: Ticket | undefined, expired = false;
+  const balance = balanceOf();
   if (invite && cfg) {
     price = BigInt(invite.request.amount);
     const expiresAt = invite.request.expiresAt as string | undefined;
-    const bought = load<Record<string, Ticket>>(boughtKey())?.[String(invite.request.noteAddressHashes[0])];
-    const balance = BigInt(load<Balance>(noteKey())?.value ?? 0);
-    if (!bought) clearTicket(); // the last ticket is not this invite's
+    bought = load<Record<string, Ticket>>(boughtKey())?.[String(invite.request.noteAddressHashes[0])];
+    expired = isExpired(expiresAt);
     if (bought) { showTicket(bought); $("g-door").hidden = !memory; note = "already paid from this browser, your ticket is below"; }
     else if (load(`pending-${cfg.poolAddress}-${String(invite.request.noteAddressHashes[0])}`)) {
       canPay = true;
       note = "an earlier payment may have gone through: press Pay privately and the pool is checked first";
     }
-    else if (isExpired(expiresAt)) note = "this invite expired, ask the host for a new one";
+    else if (expired) note = "this invite expired, ask the host for a new one";
     else {
       canPay = balance >= price;
-      note = `${expiresAt ? `pay by ${when(expiresAt)}, ` : ""}shielded balance ${formatEther(balance)} tBNB${canPay ? "" : ", top up first"}`;
+      note = `${expiresAt ? `pay by ${when(expiresAt)}, ` : ""}shielded balance ${formatEther(balance)} tBNB` +
+        (canPay ? ", enough for this seat" : ", top up first");
     }
   }
+  if (!bought) {
+    // The ticket, QR and public view belong to an invite; when it goes, they go. A status line
+    // saying "Paid" beside junk would be a lie about what is on screen.
+    clearTicket();
+    if (!invite) $("g-status").textContent = "";
+  }
   const pasted = field("g-invite").value.trim();
-  $("g-summary").textContent = !invite && pasted ? "That is not an invite. Paste the whole invite code the host sent." : invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB (${note})` : "";
-  $("g-topup").textContent = `Top up ${formatEther(topUpAmount(price || 10n ** 16n))} tBNB into the pool`;
+  $("g-summary").textContent = !invite && pasted ? problem
+    : invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB${note ? ` (${note})` : ""}` : "";
+  // This page tracks one shielded note. A second top-up would replace the first in its records,
+  // so it is off while the balance covers the seat, and warned about when it does not.
+  const topup = field("g-topup");
+  if (!cfg) { /* static page: the practice-chain offer explains the grey buttons */ }
+  else if (invite && !bought && !expired && balance >= price) {
+    topup.disabled = true;
+    topup.textContent = "Top up not needed: balance ready";
+  } else if (!invite && balance > 0n) {
+    topup.disabled = true;
+    topup.textContent = `Top up off: ${formatEther(balance)} tBNB already shielded`;
+  } else if (invite && (bought || expired)) {
+    topup.disabled = true;
+    topup.textContent = "Top up into the pool";
+  } else {
+    topup.disabled = false;
+    topup.textContent = invite ? `Top up ${formatEther(topUpAmount(price))} tBNB into the pool` : "Top up into the pool";
+  }
   field("g-pay").disabled = !canPay;
 }
 field("g-invite").oninput = summarize;
 $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
-  let price = 10n ** 16n;
-  try { price = BigInt(readInvite().request.amount); } catch { /* no invite yet */ }
+  let price = 10n ** 16n, invite: Invite | undefined;
+  if (field("g-invite").value.trim()) {
+    invite = readInvite(); // a wrong-pool or damaged invite must not be topped up for
+    if (isExpired(invite.request.expiresAt as string | undefined))
+      throw new Error("This invite expired. Ask the host for a new one before topping up.");
+    price = BigInt(invite.request.amount);
+  }
+  const balance = balanceOf();
+  if (balance > 0n && (!invite || balance >= price))
+    throw new Error(`You already have ${formatEther(balance)} tBNB shielded. A second top-up would replace it in this page's records, so it is switched off.`);
+  if (balance > 0n && !confirm(`You already have ${formatEther(balance)} tBNB shielded, less than this seat. Topping up again replaces that note in this page's records: the first deposit could no longer be spent from this page. Top up anyway?`))
+    return say("Kept your existing shielded balance. Nothing was deposited.");
   const note = await topUp(cfg!, await session("guest"), topUpAmount(price), say);
   save(noteKey(), { commitment: note.commitment, value: note.value });
   say("Shielded balance ready. Top up early: deposits are public, and timing can give you away.");
-}).then(summarize);
+}, "guest").then(summarize);
 function clearTicket() {
   field("g-ticket").value = "";
   $("g-qr").replaceChildren();
@@ -261,7 +300,12 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
     $("g-door").hidden = !memory;
     return say("Your earlier payment did reach the pool, so nothing was sent again. This ticket is your receipt.");
   }
-  const res = await payInvite(cfg!, await session("guest"), invite, load<Balance>(noteKey())!.commitment, say,
+  if (isExpired(invite.request.expiresAt as string | undefined))
+    throw new Error("This invite expired. Ask the host for a new one; nothing was paid.");
+  const balance = load<Balance>(noteKey());
+  if (!balance || BigInt(balance.value) < BigInt(invite.request.amount))
+    throw new Error("Your shielded balance does not cover this seat yet. Top up first; nothing was paid.");
+  const res = await payInvite(cfg!, await session("guest"), invite, balance.commitment, say,
     (ticket, change) => save(pendingKey, { ticket, change }));
   if (res.hash) {
     paidTx.set(res.ticket.noteAddressHash, res.hash);
@@ -270,7 +314,7 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
   settle(res.ticket, res.change);
   say(memory ? "Paid privately. This ticket is your receipt: take it to the door." : "Paid privately. This ticket is your receipt.");
   $("g-door").hidden = !memory;
-}).then(summarize);
+}, "guest").then(summarize);
 $("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
 $("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
 $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (say) => {
@@ -281,7 +325,6 @@ $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (s
   const receipt = await publicClient(cfg!).getTransactionReceipt({ hash });
   const bytes = [tx.input, ...receipt.logs.flatMap((l) => [...l.topics, l.data])].join(" ").toLowerCase();
   const search = (what: string, hex: string) => `${what.padEnd(28)}${bytes.includes(hex.toLowerCase()) ? "FOUND" : "not found"}`;
-  const ticket = JSON.parse(text) as Ticket;
   const word = (v: string) => BigInt(v).toString(16).padStart(64, "0");
   $("g-public").textContent = [`sender   ${tx.from}  (relayer)`, `to       ${tx.to}  (PoolVault)`, `value    ${tx.value}`, "",
     `Searched in the calldata (${(tx.input.length - 2) / 2} bytes) and ${receipt.logs.length} event logs:`,
