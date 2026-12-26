@@ -57,8 +57,14 @@ document.querySelectorAll<HTMLElement>("nav button").forEach((b) => (b.onclick =
 interface Event_ { door: DoorList; invites: Invite[]; paid: Record<number, number> }
 const eventKey = () => `event-${cfg!.poolAddress}`;
 async function copyText(button: HTMLElement, text: string) {
-  await navigator.clipboard?.writeText(text).catch(() => {});
-  button.textContent = "Copied";
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch {
+    // No clipboard (plain http on a LAN) or it was refused: show the text so it can still be copied by hand.
+    button.textContent = "Copy failed";
+    window.prompt("Copying failed. Select and copy this:", text);
+  }
 }
 const when = (ms: string) => new Date(Number(BigInt(ms))).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 async function refreshPayments(ev: Event_) {
@@ -222,9 +228,10 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
 }).then(summarize);
 $("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
 $("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
-$("g-chain").onclick = async () => {
+$("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (say) => {
   const text = field("g-ticket").value, hash = text && paidTx.get((JSON.parse(text) as Ticket).noteAddressHash);
-  if (!hash) return void ($("g-public").textContent = text ? "This ticket was paid before the page was loaded, so its transaction is not known here." : "Pay for a seat first.");
+  if (!hash) return void say(text ? "This ticket was paid before the page was loaded, so its transaction is not known here." : "Pay for a seat first.");
+  say("Reading the transaction…");
   const tx = await publicClient(cfg!).getTransaction({ hash });
   const receipt = await publicClient(cfg!).getTransactionReceipt({ hash });
   const bytes = [tx.input, ...receipt.logs.flatMap((l) => [...l.topics, l.data])].join(" ").toLowerCase();
@@ -238,7 +245,7 @@ $("g-chain").onclick = async () => {
     ...(load(eventKey()) ? [search("host's wallet address", (await session("host")).address.slice(2))] : []),
     search("ticket price", word(ticket.value)), search("ticket's seat slot", word(ticket.noteAddressHash)), search("ticket's label", word(ticket.label)),
     "", `calldata ${tx.input.slice(0, 400)}…`].join("\n");
-};
+});
 
 // ---- door
 function doorList(): DoorList | undefined {
