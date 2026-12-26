@@ -24,7 +24,7 @@
 
 ## What was actually run (2026-12-23 to 24)
 
-- `npm run typecheck`, 40 tests (18 on the replay, against saved testnet transactions; 7 on the official pool, against a saved mainnet transaction) and `npm run build`: passed. (The suite has 47 tests as of 26 December.)
+- `npm run typecheck`, 40 tests (18 on the replay, against saved testnet transactions; 7 on the official pool, against a saved mainnet transaction) and `npm run build`: passed. (The suite has 59 tests as of 26 December.)
 - `scripts/replay-check.ts`: the built page in headless Chrome, all replay steps passed against public RPCs; with the RPCs blocked, or accepting requests and never answering, it fell back to the saved copy and marked chain reads "not checked".
 - `scripts/official-check.ts`: the "Official pool" tab in headless Chrome against BNB Chain mainnet, all 12 checks passed; with the RPCs blocked or silent it marked the 9 chain reads "not checked". Read-only.
 - `npm run tab`: the practice chain, a whole round in Node and then in headless Chrome at 390 and 1280 px: issue, top up, pay, admit, three fakes and a second scan rejected, cash out. The only calls to the public testnet were reads. With the RPCs blocked the page says so and can be tried again.
