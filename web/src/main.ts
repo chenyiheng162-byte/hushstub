@@ -6,7 +6,7 @@ import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { commitmentOf, isExpired, isInvite, parseJson, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
@@ -36,11 +36,22 @@ function session(role: "host" | "guest") {
   return s;
 }
 
-async function busy(statusId: string, button: HTMLElement, job: (say: (s: string) => void) => Promise<void>) {
+/** Buttons that must not run at once: issuing while cashing out, topping up while paying, and so on. */
+const GROUPS: Record<string, string[]> = {
+  host: ["ev-create", "ev-refresh", "ev-cash", "ev-door", "ev-backup"],
+  guest: ["g-topup", "g-pay", "g-copy", "g-chain"],
+};
+const grouped = oneAtATime();
+async function busy(statusId: string, button: HTMLElement, job: (say: (s: string) => void) => Promise<void>, group?: string) {
   const say = (s: string) => ($(statusId).textContent = s);
-  (button as HTMLButtonElement).disabled = true;
-  try { await job(say); } catch (e) { console.error(e); say(`Failed: ${(e as Error).message.slice(0, 300)}`); }
-  finally { (button as HTMLButtonElement).disabled = false; }
+  const buttons = [...new Set([button as HTMLButtonElement, ...(group ? GROUPS[group].map((id) => field(id)) : [])])];
+  const was = buttons.map((b) => b.disabled);
+  const ran = await grouped(group ?? statusId, async () => {
+    buttons.forEach((b) => (b.disabled = true));
+    try { await job(say); } catch (e) { console.error(e); say(`Failed: ${(e as Error).message.slice(0, 300)}`); }
+    finally { buttons.forEach((b, i) => (b.disabled = was[i])); }
+  });
+  if (!ran) say("One thing at a time: wait for the current step to finish.");
 }
 
 // ---- tabs
@@ -97,7 +108,7 @@ function renderEvent() {
         }
         renderEvent();
         say(`Seat ${inv.seat} updated. Door devices need the new door list.`);
-      });
+      }, "host");
     } else {
       action = el("button", "Copy invite");
       action.dataset.seat = String(inv.seat);
