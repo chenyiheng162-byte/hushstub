@@ -345,6 +345,7 @@ $("d-check").onclick = async () => {
   clearVerdict();
   const mine = checking;
   box.textContent = "Checking…";
+  let unreachable = false; // the chain did not answer: that says nothing about the ticket
   try {
     const door = doorList();
     if (!door) throw new Error("No door list loaded");
@@ -356,7 +357,9 @@ $("d-check").onclick = async () => {
     const hash = await poseidon();
     // Ask the chain once, then decide from the used list as it is after the answer.
     let found = 0n;
-    const { ok } = await verifyTicket(ticket, door, new Set(), hash, async (pool, c) => (found = await lookup(pool, c)));
+    const { ok } = await verifyTicket(ticket, door, new Set(), hash, async (pool, c) => {
+      try { return (found = await lookup(pool, c)); } catch (e) { unreachable = true; throw e; }
+    });
     if (mine !== checking) return;
     const list = () => cfg ? load<string[]>(`used-${door.poolVault}`) ?? [] : sampleUsed;
     const key = usedKey(ticket), seat = `${door.poolVault}:${key}`;
@@ -374,9 +377,10 @@ $("d-check").onclick = async () => {
     else if (v.ok) sampleUsed = [...used, key];
   } catch (e) {
     if (mine !== checking) return;
-    box.textContent = "REJECT";
-    box.className = "verdict bad";
-    $("d-checks").replaceChildren(el("li", (e as Error).message.slice(0, 200), "bad"));
+    box.textContent = unreachable ? "NOT CHECKED" : "REJECT";
+    box.className = unreachable ? "verdict" : "verdict bad";
+    const why = unreachable ? "Could not ask the chain, so this ticket is neither accepted nor refused. Check the connection and press Check ticket again." : (e as Error).message.slice(0, 200);
+    $("d-checks").replaceChildren(el("li", why, "bad"));
   }
 };
 
