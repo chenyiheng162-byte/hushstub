@@ -152,8 +152,8 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   say("Scanning for unspent ticket notes");
   await host.session.discoverNotes({ fromBlock: host.fromBlock });
   const account = await host.session.exportAccount();
-  const slots = new Set(door.seats.map((s) => BigInt(s.noteAddressHash)));
-  const unspent = account.notes.filter((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent/i.test(String(n.status)));
+  const slots = new Map(door.seats.map((s) => [BigInt(s.noteAddressHash), s.seat]));
+  const unspent = account.notes.filter((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent|exited/i.test(String(n.status)));
   const notes = unspent.slice(0, 5);
   if (!notes.length) throw new Error("Nothing to cash out");
   const total: bigint = notes.reduce((sum: bigint, n: any) => sum + BigInt(n.value), 0n);
@@ -164,7 +164,8 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   say(`Proving and withdrawing ${notes.length} ticket note(s) in one transaction`);
   await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
     recipientAddress: host.address, processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
-  return { value: total, count: notes.length, left: unspent.length - notes.length };
+  return { value: total, count: notes.length, left: unspent.length - notes.length,
+    seats: notes.map((n: any) => slots.get(BigInt(n.noteAddressHash))!) };
 }
 
 export async function poseidon() {
