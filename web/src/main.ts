@@ -6,7 +6,7 @@ import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { commitmentOf, isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { commitmentOf, isExpired, parseJson, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
@@ -178,7 +178,8 @@ function summarize() {
       note = `${expiresAt ? `pay by ${when(expiresAt)}, ` : ""}shielded balance ${formatEther(balance)} tBNB${canPay ? "" : ", top up first"}`;
     }
   }
-  $("g-summary").textContent = invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB (${note})` : "";
+  const pasted = field("g-invite").value.trim();
+  $("g-summary").textContent = !invite && pasted ? "That is not an invite. Paste the whole invite the host sent, or open the host's link." : invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB (${note})` : "";
   $("g-topup").textContent = `Top up ${formatEther(topUpAmount(price || 10n ** 16n))} tBNB into the pool`;
   field("g-pay").disabled = !canPay;
 }
@@ -238,7 +239,7 @@ $("g-chain").onclick = async () => {
 // ---- door
 function doorList(): DoorList | undefined {
   const pasted = field("d-list").value.trim();
-  if (pasted) return JSON.parse(pasted) as DoorList;
+  if (pasted) return parseJson<DoorList>(pasted, "door list");
   return cfg ? load<Event_>(eventKey())?.door : sample?.door;
 }
 function describeDoor() {
@@ -247,7 +248,7 @@ function describeDoor() {
 }
 field("d-list").oninput = () => {
   clearVerdict();
-  try { describeDoor(); } catch { $("d-event").textContent = "That is not a door list."; }
+  try { describeDoor(); } catch (e) { $("d-event").textContent = (e as Error).message.slice(0, 200); }
 };
 /** Reads a QR code from anything drawable: a saved image or a camera frame. */
 function readQr(source: CanvasImageSource, width: number, height: number): string | undefined {

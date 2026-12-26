@@ -86,3 +86,10 @@ test("a full-size ticket QR code can be read back", () => {
       if (qr.isDark(Math.floor(y / cell), Math.floor(x / cell))) px.fill(0, ((y + 4 * cell) * size + x + 4 * cell) * 4, ((y + 4 * cell) * size + x + 4 * cell) * 4 + 3);
   assert.equal(jsQR(px, size, size)?.data, text);
 });
+
+test("junk at the door is explained in words, not as an engine error", () => {
+  for (const [text, want] of [["hello", /not a ticket/], ["", /Paste a ticket first/], ["   ", /Paste a ticket first/], ['{"v":1', /not a ticket/]] as const) {
+    assert.throws(() => parseTicket(text), (e: Error) => want.test(e.message) && !/JSON|Unexpected/.test(e.message), JSON.stringify(text));
+  }
+  assert.throws(() => parseTicket("{}"), /not a Hushstub ticket/);
+});

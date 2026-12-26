@@ -22,8 +22,14 @@ export interface Verdict { ok: boolean; reason: string; checks: Check[] }
 
 const FIELDS = ["noteAddressHash", "tokenId", "value", "label", "commitment"] as const;
 
+/** JSON.parse with a reason a person at the door can act on, not the engine's "Unexpected token". */
+export function parseJson<T>(text: string, what: string): T {
+  if (!text.trim()) throw new Error(`Paste ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what} first`);
+  try { return JSON.parse(text) as T; } catch { throw new Error(`That is not ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}: it is cut off or not what was shared. Paste the whole text, or scan its QR code`); }
+}
+
 export function parseTicket(text: string): Ticket {
-  const t = JSON.parse(text) as Ticket;
+  const t = parseJson<Ticket>(text, "ticket");
   if (!t || t.v !== 1 || !Number.isInteger(t.seat) || !Number.isInteger(t.chainId)) throw new Error("not a Hushstub ticket");
   for (const k of FIELDS) if (typeof t[k] !== "string" || !/^(0x[0-9a-fA-F]{1,64}|\d{1,78})$/.test(t[k])) throw new Error(`bad field: ${k}`);
   return t;

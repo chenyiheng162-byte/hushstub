@@ -37,15 +37,31 @@ export function publicRpc(urls: string[], patience = 6_000): Rpc {
 }
 const outside: typeof fetch = globalThis.fetch.bind(globalThis);
 
-/** Download hosts answer 503 now and then: try each, twice. */
-async function firstGood(urls: string[], get: (url: string) => Promise<Response>): Promise<Response> {
+/**
+ * Download hosts answer 503 now and then, and a connection can drop half way through a 25 MB file (the browser then says only
+ * "network error"). Each source is tried, twice, for the whole file, and the last reason is said in words.
+ */
+export async function download(urls: string[], get: (url: string) => Promise<Response>, onBytes: (n: number) => void = () => {}): Promise<Uint8Array<ArrayBuffer>> {
   let why = "unknown circuit file";
   for (const url of [...urls, ...urls]) {
+    let seen = 0;
     try {
       const r = await get(url);
-      if (r.ok && r.body) return r;
-      why = `HTTP ${r.status}`;
-    } catch (e) { why = (e as Error).message; }
+      if (!r.ok || !r.body) { why = `HTTP ${r.status}`; continue; }
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      for (const reader = r.body.getReader(); ; ) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value as Uint8Array<ArrayBuffer>);
+        seen += value.length;
+        onBytes(value.length);
+      }
+      return new Uint8Array(await new Blob(parts).arrayBuffer());
+    } catch (e) {
+      onBytes(-seen); // the progress line counts only what was kept
+      const m = (e as Error).message;
+      why = /^(network error|failed to fetch|load failed)$/i.test(m) ? "the connection dropped" : m;
+    }
   }
   throw new Error(`circuit download failed (${why}); press the button again to retry`);
 }
@@ -71,17 +87,7 @@ export async function openTab(snapshot: Snapshot, rpc: Rpc, circuit: (url: strin
   const file = (cid: string) => {
     let f = files.get(cid);
     if (!f) {
-      files.set(cid, (f = (async () => {
-        const r = await firstGood(circuitSources(cid), circuit);
-        const parts: Uint8Array<ArrayBuffer>[] = [];
-        for (const reader = r.body!.getReader(); ; ) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          parts.push(value as Uint8Array<ArrayBuffer>);
-          progress((got += value.length));
-        }
-        return new Uint8Array(await new Blob(parts).arrayBuffer());
-      })()));
+      files.set(cid, (f = download(circuitSources(cid), circuit, (n) => progress((got += n)))));
       f.catch(() => files.delete(cid));
     }
     return f;
