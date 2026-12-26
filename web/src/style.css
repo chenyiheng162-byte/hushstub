@@ -14,7 +14,7 @@ textarea{font:12px/1.4 ui-monospace,monospace;margin-bottom:10px}.row{display:fl
 .seats,.checks{list-style:none;padding:0}.seats li{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
 .paid{color:var(--ok);font-weight:700}
 .verdict{font-size:30px;font-weight:800;text-align:center;padding:30px 10px;border-radius:12px;border:2px solid var(--line)}
-.verdict.ok{background:var(--ok);color:#04120a}.verdict.bad{background:var(--bad);color:#fff}
+.verdict.ok{background:var(--ok);color:#04120a}.verdict.bad{background:var(--bad);color:#fff}.verdict.unknown{background:transparent;color:var(--accent);border-color:var(--accent)}
 .checks li{padding:5px 0}.checks li.ok::before{content:"\2713  ";color:var(--ok)}.checks li.bad::before{content:"\2717  ";color:var(--bad)}
 .qr svg{width:220px;height:220px;background:#fff;padding:8px;border-radius:8px;display:block;margin-bottom:10px}
 pre{white-space:pre-wrap;word-break:break-all;font-size:12px;color:var(--dim);max-height:220px;overflow:auto}
