@@ -178,6 +178,27 @@ try {
   console.log("ok: no camera leaves the verdict neutral");
   await page.close(); await other.close();
 
+  // The camera permission is answered after the visitor has left the Door tab: the camera must not stay on.
+  const cam = await door();
+  // A string, not a function: the TypeScript loader wraps nested functions in a helper the page does not have.
+  await cam.evaluate(`
+    window.__opened = 0;
+    window.__stopped = 0;
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => new Promise((ok) => {
+      window.__opened++;
+      window.__allow = () => ok({ getTracks: () => [{ stop: () => window.__stopped++ }] });
+    }) } });
+  `);
+  await cam.click("#d-camera");
+  await cam.click("#d-camera");
+  assert.equal(await cam.evaluate(() => (window as any).__opened), 1, "a second click does not open a second stream");
+  await cam.click('nav button[data-tab="host"]');
+  await cam.evaluate(() => (window as any).__allow());
+  await cam.waitForTimeout(100);
+  assert.equal(await cam.evaluate(() => (window as any).__stopped), 1, "a camera allowed too late is switched off");
+  await cam.close();
+  console.log("ok: the camera does not stay on behind another tab");
+
   // Host and guest with a paid, partly cashed event and a shielded balance already in place.
   const pool = sample.door.poolVault;
   const invites = sample.door.seats.map((s: any) => ({ v: 1, event: sample.door.event, seat: s.seat, chainId: 97,
@@ -230,6 +251,20 @@ try {
   assert.equal(await host.isDisabled("#g-topup"), true, "a second top-up cannot replace the balance");
   assert.match((await host.textContent("#g-topup"))!, /not needed/);
   console.log("ok: junk invites clear old results and a ready balance blocks top-up");
+
+  // An earlier payment is being looked up: the invite it belongs to cannot be swapped under it.
+  await host.evaluate(([pool, slot, ticket]) => localStorage.setItem(`hushstub:pending-${pool}-${slot}`, JSON.stringify({ ticket })),
+    [pool, String(sample.door.seats[0].noteAddressHash), sample.tickets.genuine] as const);
+  await host.fill("#g-invite", "");
+  await host.fill("#g-invite", Buffer.from(JSON.stringify(invites[0])).toString("base64"));
+  hold = true;
+  await host.click("#g-pay");
+  await waiting(1);
+  assert.equal(await host.getAttribute("#g-invite", "readonly"), "", "the invite is fixed while a payment step runs");
+  await release();
+  await host.waitForFunction(() => document.querySelector("#g-status")?.textContent?.includes("did reach the pool"));
+  assert.equal(await host.getAttribute("#g-invite", "readonly"), null);
+  console.log("ok: the invite cannot change under a payment");
   await seeded.close();
 
   // The static page: grey buttons explained, chain reads and the practice chain fail in words

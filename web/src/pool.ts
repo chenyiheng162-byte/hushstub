@@ -93,21 +93,36 @@ export async function issueSeat(cfg: StackConfig, host: Session, door: DoorList,
   return { slot, invite };
 }
 
-/** Guest: fund the in-app wallet (fork faucet), join the pool and wait for the mock ASP. */
-export async function topUp(cfg: StackConfig, guest: Session, amount: bigint, say: (s: string) => void) {
-  say("Funding the in-app test wallet (demo faucet)");
-  await api(cfg, "/faucet", { address: guest.address, amount });
-  say("Registering keys in the Keystore");
-  await guest.session.registerKeystore();
-  await cfg.warm?.(["deposit"], say);
-  say(`Depositing ${formatEther(amount)} tBNB into the pool (first run downloads the circuits)`);
-  const dep = await guest.session.prepareDeposit({ tokenId: NATIVE, value: toHex(amount) });
-  await guest.session.executeDeposit(dep);
+/** What is needed to finish a top-up that stopped part way. No secret: the SDK finds the note again with the guest's keys. */
+export interface Deposit { commitment: string; label: string; value: string }
+
+/**
+ * Guest: fund the in-app wallet (fork faucet), join the pool and wait for the mock ASP. `keep` is told what is
+ * about to be deposited before it is sent. Pass it back as `earlier` after a failure: if the pool has it, the
+ * remaining steps are finished and nothing is deposited a second time.
+ */
+export async function topUp(cfg: StackConfig, guest: Session, amount: bigint, say: (s: string) => void,
+  keep?: (d: Deposit) => void, earlier?: Deposit): Promise<Deposit> {
+  // A lookup that gets no answer throws: better to stop than to deposit twice.
+  let done = earlier && (await chainLookup(cfg)(cfg.poolAddress, BigInt(earlier.commitment))) > 0n ? earlier : undefined;
+  if (!done) {
+    say("Funding the in-app test wallet (demo faucet)");
+    await api(cfg, "/faucet", { address: guest.address, amount });
+    say("Registering keys in the Keystore");
+    await guest.session.registerKeystore().catch((e: Error) => { if (!/already/i.test(`${e.name} ${e.message}`)) throw e; });
+    await cfg.warm?.(["deposit"], say);
+    say(`Depositing ${formatEther(amount)} tBNB into the pool (first run downloads the circuits)`);
+    const dep = await guest.session.prepareDeposit({ tokenId: NATIVE, value: toHex(amount) });
+    done = { commitment: String(dep.pendingNote.commitment), label: String(dep.pendingNote.label), value: amount.toString() };
+    keep?.(done);
+    const receipt = await guest.session.executeDeposit(dep);
+    if (receipt && !receipt.status) throw new Error("The deposit transaction reverted: nothing was added to the pool");
+  } else say("Your earlier deposit is in the pool: finishing it, nothing new is deposited");
   say("Mock ASP screening (stand-in: approves every deposit)");
-  await api(cfg, "/approve", { label: String(dep.pendingNote.label) });
+  await api(cfg, "/approve", { label: done.label });
   say("Reading your shielded balance");
   await guest.session.discoverNotes({ fromBlock: guest.fromBlock });
-  return { commitment: String(dep.pendingNote.commitment), label: String(dep.pendingNote.label), value: amount.toString() };
+  return done;
 }
 
 /** Guest: pay an invite privately. The relayer submits, so the guest wallet never appears in this tx. */
