@@ -122,6 +122,15 @@ export function mountReplay(root: HTMLElement, door: DoorList, ticket: Ticket) {
         : skipped ? `Round replayed; ${skipped} step(s) have a check that could not run (no RPC).`
         : "Round replayed: every check passed in your browser.";
       status.append(" ", Object.assign(el("a", "Now try to cheat") as HTMLAnchorElement, { href: "#cheats" }));
+      if (skipped && !failed) {
+        const watch = el("button", "Watch the video instead") as HTMLButtonElement;
+        watch.onclick = () => {
+          const v = document.getElementById("sc-video") as HTMLVideoElement | null;
+          v?.scrollIntoView({ block: "center" });
+          void v?.play();
+        };
+        status.append(" ", watch);
+      }
       root.dataset.done = failed ? "fail" : skipped ? "partial" : "pass";
     } else status.textContent = `Step ${at} of ${STEPS.length}`;
   }
@@ -145,7 +154,7 @@ export function mountReplay(root: HTMLElement, door: DoorList, ticket: Ticket) {
           verdict.textContent = r.rejected ? `REJECT: ${r.why}` : "ACCEPTED: this should not happen";
           verdict.dataset.verdict = r.rejected ? "rejected" : "accepted";
         } catch (e) {
-          verdict.textContent = `Not checked: ${(e as Error).message.slice(0, 200)}`;
+          verdict.textContent = `Not checked: ${(e as Error).message.slice(0, 200)}. This cheat can only be judged by asking a public BSC testnet node, and none answered from this network. It was not let through; try again on another network, or watch the video below.`;
           verdict.dataset.verdict = "unchecked";
         }
       });
