@@ -339,7 +339,7 @@ field("d-file").onchange = async () => {
   const text = image && readQr(image, image.width, image.height);
   field("d-file").value = "";
   if (text) scanned(text);
-  else $("d-checks").replaceChildren(el("li", "No QR code found in that image", "bad"));
+  else $("d-checks").replaceChildren(el("li", "No QR code found in that image: nothing was checked", "skip"));
 };
 let camera: MediaStream | undefined;
 const video = $<HTMLVideoElement>("d-video");
@@ -354,7 +354,8 @@ $("d-camera").onclick = async () => {
   try {
     camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
   } catch {
-    return void $("d-checks").replaceChildren(el("li", "No camera available: use an image or paste the ticket", "bad"));
+    clearVerdict(); // no scan happened, so no verdict: this is not a rejected ticket
+    return void $("d-checks").replaceChildren(el("li", "No camera available: use an image or paste the ticket. Nothing was checked.", "skip"));
   }
   clearVerdict();
   video.srcObject = camera;
@@ -371,7 +372,11 @@ $("d-camera").onclick = async () => {
   tick();
 };
 $("d-reset").onclick = async () => {
-  const d = doorList();
+  // Behind a fold and a confirmation: this undoes one-admission-per-seat on this device.
+  if (!confirm("Forget every admitted seat on this device? A ticket already let in could then be let in again. Only do this to restart a practice run."))
+    return;
+  let d: DoorList | undefined;
+  try { d = doorList(); } catch { /* a damaged list has no seats to forget */ }
   sampleUsed = [];
   if (d) forget(`used-${d.poolVault}`);
   if (d && cfg && !memory) await admissions((s) => s.delete(IDBKeyRange.bound(`${d.poolVault}:`, `${d.poolVault}:\uffff`))).catch(() => {});
@@ -380,11 +385,14 @@ $("d-reset").onclick = async () => {
 
 field("d-ticket").oninput = clearVerdict;
 $("d-check").onclick = async () => {
-  const box = $("d-verdict");
+  const box = $("d-verdict"), button = field("d-check");
+  if (button.disabled) return; // one check at a time; a second click must not race the first
   clearVerdict();
   const mine = checking;
   box.textContent = "Checking…";
   let unreachable = false; // the chain did not answer: that says nothing about the ticket
+  button.disabled = true;
+  button.textContent = "Checking…";
   try {
     const door = doorList();
     if (!door) throw new Error("No door list loaded");
@@ -417,9 +425,12 @@ $("d-check").onclick = async () => {
   } catch (e) {
     if (mine !== checking) return;
     box.textContent = unreachable ? "NOT CHECKED" : "REJECT";
-    box.className = unreachable ? "verdict" : "verdict bad";
+    box.className = unreachable ? "verdict unknown" : "verdict bad";
     const why = unreachable ? "Could not ask the chain, so this ticket is neither accepted nor refused. Check the connection and press Check ticket again." : (e as Error).message.slice(0, 200);
-    $("d-checks").replaceChildren(el("li", why, "bad"));
+    $("d-checks").replaceChildren(el("li", why, unreachable ? "skip" : "bad"));
+  } finally {
+    button.disabled = false;
+    button.textContent = "Check ticket";
   }
 };
 
@@ -427,7 +438,14 @@ $("d-check").onclick = async () => {
 $("sc-video").onerror = () => ($("sc-video").hidden = true);
 $("sc-read").onclick = (e) => busy("sc-out", e.target as HTMLElement, async (say) => {
   say("Reading BSC testnet…");
-  say((await (sample?.payment ? readPayment(sample.payment, BigInt(sample.door.price)) : readPayment())).join("\n"));
+  try {
+    say((await (sample?.payment ? readPayment(sample.payment, BigInt(sample.door.price)) : readPayment())).join("\n"));
+  } catch (err) {
+    console.error(err);
+    say(nodeUnreachable(err)
+      ? "Could not read it just now: no public BSC testnet node answered. Nothing is wrong with the payment; press Read it from the chain to try again, or open the same transaction on BscScan below."
+      : "Could not read that payment from the chain. Press Read it from the chain to try again, or open the same transaction on BscScan below.");
+  }
 });
 /** Host and Guest start a chain in this tab, or show their part of the recording. */
 const tabOff = ["ev-create", "ev-refresh", "ev-cash", "ev-door", "ev-backup", "g-topup", "g-pay", "g-copy", "g-chain"];
