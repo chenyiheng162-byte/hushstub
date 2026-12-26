@@ -39,18 +39,22 @@ const outside: typeof fetch = globalThis.fetch.bind(globalThis);
 
 /**
  * Download hosts answer 503 now and then, and a connection can drop half way through a 25 MB file (the browser then says only
- * "network error"). Each source is tried, twice, for the whole file, and the last reason is said in words.
+ * "network error"), or stop sending without dropping. Each source is tried, twice, for the whole file, and the last reason is said
+ * in words. `patience` is how long a source may send nothing before the next one is asked.
  */
-export async function download(urls: string[], get: (url: string) => Promise<Response>, onBytes: (n: number) => void = () => {}): Promise<Uint8Array<ArrayBuffer>> {
+export async function download(urls: string[], get: (url: string) => Promise<Response>, onBytes: (n: number) => void = () => {}, patience = 30_000): Promise<Uint8Array<ArrayBuffer>> {
   let why = "unknown circuit file";
   for (const url of [...urls, ...urls]) {
-    let seen = 0;
+    let seen = 0, timer: ReturnType<typeof setTimeout> | undefined, open: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, no) => {
+      timer = setTimeout(() => no(new Error("the download stalled")), patience);
+    })]).finally(() => clearTimeout(timer));
     try {
-      const r = await get(url);
+      const r = await within(get(url));
       if (!r.ok || !r.body) { why = `HTTP ${r.status}`; continue; }
       const parts: Uint8Array<ArrayBuffer>[] = [];
-      for (const reader = r.body.getReader(); ; ) {
-        const { done, value } = await reader.read();
+      for (const reader = (open = r.body.getReader()); ; ) {
+        const { done, value } = await within(reader.read());
         if (done) break;
         parts.push(value as Uint8Array<ArrayBuffer>);
         seen += value.length;
@@ -59,6 +63,7 @@ export async function download(urls: string[], get: (url: string) => Promise<Res
       return new Uint8Array(await new Blob(parts).arrayBuffer());
     } catch (e) {
       onBytes(-seen); // the progress line counts only what was kept
+      void open?.cancel().catch(() => {});
       const m = (e as Error).message;
       why = /^(network error|failed to fetch|load failed)$/i.test(m) ? "the connection dropped" : m;
     }

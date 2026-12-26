@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import qrcode from "qrcode-generator";
 import { poseidon } from "../web/src/pool.ts";
-import { commitmentOf, isExpired, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
+import { commitmentOf, isExpired, parseTicket, isInvite, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
 
 const h = await poseidon();
 const token = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as const;
@@ -92,4 +92,12 @@ test("junk at the door is explained in words, not as an engine error", () => {
     assert.throws(() => parseTicket(text), (e: Error) => want.test(e.message) && !/JSON|Unexpected/.test(e.message), JSON.stringify(text));
   }
   assert.throws(() => parseTicket("{}"), /not a Hushstub ticket/);
+});
+
+test("a pasted code that decodes to something else is not read as an invite", () => {
+  const good = { v: 1, event: "E", seat: 1, request: { amount: "0x2386f26fc10000", noteAddressHashes: ["11"] } };
+  assert.equal(isInvite(good), true);
+  for (const bad of [null, 1, "x", [], {}, { seat: 1 }, { seat: 1, request: {} }, { ...good, request: { ...good.request, amount: "lots" } }, { ...good, request: { amount: "1", noteAddressHashes: [] } }]) {
+    assert.equal(isInvite(bad), false, JSON.stringify(bad));
+  }
 });

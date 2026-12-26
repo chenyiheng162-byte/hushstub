@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { openTab } from "../web/src/tab/backend.ts";
+import { download, openTab } from "../web/src/tab/backend.ts";
 import { circuitCids } from "../web/src/circuits.ts";
 
 // A first-time visitor on a flaky connection: the circuit download drops half way, or a host answers 503.
@@ -37,3 +37,12 @@ test("a host that answers 503 is skipped", async () => {
 });
 
 test("circuits are known for the deposit step", () => assert.equal(circuitCids("deposit").length, 3));
+
+test("a source that stops sending without closing is given up on", { timeout: 5000 }, async () => {
+  const stuck = new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(3)); } }));
+  const counted: number[] = [];
+  const got = await download(["a", "b"], async (url) => (url === "a" ? stuck : body(5)), (n) => counted.push(n), 50);
+  assert.equal(got.length, 5);
+  assert.equal(counted.reduce((a, b) => a + b, 0), 5);
+  await assert.rejects(() => download(["a"], () => new Promise<Response>(() => {}), () => {}, 20), /the download stalled/);
+});

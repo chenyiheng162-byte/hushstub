@@ -6,7 +6,7 @@ import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { commitmentOf, isExpired, parseJson, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { commitmentOf, isExpired, isInvite, parseJson, parseTicket, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
@@ -157,7 +157,11 @@ $("ev-backup").onclick = () => {
 /** Payments sent from this page, by seat slot. */
 const paidTx = new Map<string, `0x${string}`>();
 interface Balance { commitment: string; value: string }
-const readInvite = () => b64.dec<Invite>(field("g-invite").value.trim());
+const readInvite = () => {
+  const invite = b64.dec<Invite>(field("g-invite").value.trim());
+  if (!isInvite(invite)) throw new Error("That is not an invite. Paste the whole invite code the host sent.");
+  return invite;
+};
 const noteKey = () => `balance-${cfg!.poolAddress}`;
 /** Tickets already bought in this browser, by seat slot, so one invite is not paid twice. */
 const boughtKey = () => `bought-${cfg!.poolAddress}`;
@@ -179,7 +183,7 @@ function summarize() {
     }
   }
   const pasted = field("g-invite").value.trim();
-  $("g-summary").textContent = !invite && pasted ? "That is not an invite. Paste the whole invite the host sent, or open the host's link." : invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB (${note})` : "";
+  $("g-summary").textContent = !invite && pasted ? "That is not an invite. Paste the whole invite code the host sent." : invite ? `${invite.event}: seat ${invite.seat}, ${formatEther(BigInt(invite.request.amount))} tBNB (${note})` : "";
   $("g-topup").textContent = `Top up ${formatEther(topUpAmount(price || 10n ** 16n))} tBNB into the pool`;
   field("g-pay").disabled = !canPay;
 }

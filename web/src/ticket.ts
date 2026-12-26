@@ -28,6 +28,14 @@ export function parseJson<T>(text: string, what: string): T {
   try { return JSON.parse(text) as T; } catch { throw new Error(`That is not ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}: it is cut off or not what was shared. Paste the whole text, or scan its QR code`); }
 }
 
+/** An invite is pasted by hand, so a code that decodes to something else must be refused, not read. */
+export function isInvite(x: unknown): boolean {
+  const i = x as { seat?: unknown; request?: { amount?: unknown; noteAddressHashes?: unknown } } | null;
+  const r = i?.request;
+  return Number.isInteger(i?.seat) && typeof r?.amount === "string" && /^(0x[0-9a-fA-F]{1,64}|\d{1,78})$/.test(r.amount) &&
+    Array.isArray(r.noteAddressHashes) && r.noteAddressHashes.length > 0;
+}
+
 export function parseTicket(text: string): Ticket {
   const t = parseJson<Ticket>(text, "ticket");
   if (!t || t.v !== 1 || !Number.isInteger(t.seat) || !Number.isInteger(t.chainId)) throw new Error("not a Hushstub ticket");
