@@ -136,11 +136,11 @@ function renderEvent() {
   }));
 }
 $("ev-create").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
-  // The door list and Cash out both cover only the seats of the current event.
-  if (load<Event_>(eventKey()) && !window.confirm("Replace the current event? Its invites and tickets will not pass the new door list, and Cash out will no longer cover its seats. Cash out first if any were paid.")) return say("Kept the current event.");
   const price = field("ev-price").value.trim();
   if (!/^\d{1,3}(\.\d{1,18})?$/.test(price) || !(Number(price) > 0)) throw new Error("Enter a price above 0 and below 1000 tBNB");
   const seats = seatCount(field("ev-seats").value);
+  // The door list and Cash out both cover only the seats of the current event.
+  if (load<Event_>(eventKey()) && !window.confirm("Replace the current event? Its invites and tickets will not pass the new door list, and Cash out will no longer cover its seats. Cash out first if any were paid.")) return say("Kept the current event.");
   say("Creating one payment request per seat");
   const made = await createEvent(cfg!, await session("host"), field("ev-name").value.trim() || "Event", price, seats);
   save(eventKey(), { ...made, paid: {}, cashed: {} });
@@ -318,8 +318,8 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
 $("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
 $("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
 $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (say) => {
-  const text = field("g-ticket").value, hash = text && paidTx.get((JSON.parse(text) as Ticket).noteAddressHash);
-  if (!hash) return void say(text ? "This page does not know the transaction that paid this ticket (it was paid earlier, or the relayer did not report it)." : "Pay for a seat first.");
+  const text = field("g-ticket").value, ticket = text ? (JSON.parse(text) as Ticket) : undefined, hash = ticket && paidTx.get(ticket.noteAddressHash);
+  if (!ticket || !hash) return void say(text ? "This page does not know the transaction that paid this ticket (it was paid earlier, or the relayer did not report it)." : "Pay for a seat first.");
   say("Reading the transaction…");
   const tx = await publicClient(cfg!).getTransaction({ hash });
   const receipt = await publicClient(cfg!).getTransactionReceipt({ hash });
