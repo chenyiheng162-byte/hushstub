@@ -338,12 +338,12 @@ $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (s
 // ---- door
 function doorList(): DoorList | undefined {
   const pasted = field("d-list").value.trim();
-  if (pasted) return parseJson<DoorList>(pasted, "door list");
+  if (pasted) return parseDoorList(pasted);
   return cfg ? load<Event_>(eventKey())?.door : sample?.door;
 }
 function describeDoor() {
   const d = doorList();
-  $("d-event").textContent = d ? `${d.event}: ${d.seats.length} seats at ${formatEther(BigInt(d.price))} ${d.chainId === 56 ? "BNB, real money on the official pool" : "tBNB"}` : "No door list yet. Issue seats on the Host tab.";
+  $("d-event").textContent = d ? `${d.event}: ${plural(d.seats.length, "seat")} at ${formatEther(BigInt(d.price))} ${d.chainId === 56 ? "BNB, real money on the official pool" : "tBNB"}` : "No door list yet. Issue seats on the Host tab.";
 }
 field("d-list").oninput = () => {
   clearVerdict();
@@ -386,7 +386,7 @@ const clearVerdict = () => {
   $("d-verdict").className = "verdict";
   $("d-checks").replaceChildren();
 };
-const scanned = (text: string) => { field("d-ticket").value = text; $("d-check").click(); };
+const scanned = (text: string) => { field("d-ticket").value = text; clearVerdict(); $("d-check").click(); };
 field("d-file").onchange = async () => {
   const file = field("d-file").files?.[0];
   if (!file) return;
