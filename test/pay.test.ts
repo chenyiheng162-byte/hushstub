@@ -2,7 +2,7 @@
 // the SDK session are stand-ins.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { payInvite, type Invite, type Session, type StackConfig } from "../web/src/pool.ts";
+import { payInvite, topUp, type Deposit, type Invite, type Session, type StackConfig } from "../web/src/pool.ts";
 
 const pool = `0x${"11".repeat(20)}` as const;
 const cfg = { chainId: 97, base: "http://stack.test", relayer: `0x${"22".repeat(20)}`, poolAddress: pool } as unknown as StackConfig;
@@ -50,4 +50,39 @@ test("a relay error with nothing in the pool, or no answer, fails but the ticket
     await assert.rejects(pay(guest(fine), built), /timed out/);
     assert.equal(built.length, 1);
   }
+});
+
+/** A guest whose SDK records what was asked of it. `scan` is whether reading the balance works. */
+function depositor(scan: boolean, sent: string[] = [], reverted = false) {
+  return { address: "0x0", fromBlock: "0x0", session: {
+    registerKeystore: async () => {},
+    prepareDeposit: async () => ({ pendingNote: { commitment: "3", label: "2" } }),
+    executeDeposit: async () => (sent.push("deposit"), { status: !reverted }),
+    discoverNotes: async () => { if (!scan) throw new Error("log scan failed"); },
+  } } as unknown as Session;
+}
+
+test("a top-up that fails after depositing is finished, not deposited again", async () => {
+  network("ok", 1n);
+  const sent: string[] = [], kept: Deposit[] = [];
+  await assert.rejects(topUp(cfg, depositor(false, sent), 5n, () => {}, (d) => kept.push(d)), /log scan failed/);
+  assert.deepEqual(kept, [{ commitment: "3", label: "2", value: "5" }]);
+  assert.deepEqual(await topUp(cfg, depositor(true, sent), 5n, () => {}, undefined, kept[0]), kept[0]);
+  assert.deepEqual(sent, ["deposit"]);
+});
+
+test("an earlier top-up the pool never got is deposited again; with no answer from the pool nothing is sent", async () => {
+  const earlier: Deposit = { commitment: "3", label: "2", value: "5" };
+  const sent: string[] = [];
+  network("ok", 0n);
+  await topUp(cfg, depositor(true, sent), 5n, () => {}, undefined, earlier);
+  assert.deepEqual(sent, ["deposit"]);
+  network("ok", undefined);
+  await assert.rejects(topUp(cfg, depositor(true, sent), 5n, () => {}, undefined, earlier));
+  assert.deepEqual(sent, ["deposit"]);
+});
+
+test("a reverted deposit is an error, not a shielded balance", async () => {
+  network("ok", 0n);
+  await assert.rejects(topUp(cfg, depositor(true, [], true), 5n, () => {}), /reverted/);
 });

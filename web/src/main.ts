@@ -5,7 +5,7 @@ import { mountReplay } from "./replay/ui.ts";
 import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
-  type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
+  type Deposit, type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
 import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -48,8 +48,13 @@ async function busy(statusId: string, button: HTMLElement, job: (say: (s: string
   const was = buttons.map((b) => b.disabled);
   const ran = await grouped(group ?? statusId, async () => {
     buttons.forEach((b) => (b.disabled = true));
+    // What comes back belongs to the invite on screen, so it cannot be swapped while a step runs.
+    if (group === "guest") field("g-invite").readOnly = true;
     try { await job(say); } catch (e) { console.error(e); say(`Failed: ${(e as Error).message.slice(0, 300)}`); }
-    finally { buttons.forEach((b, i) => (b.disabled = was[i])); }
+    finally {
+      buttons.forEach((b, i) => (b.disabled = was[i]));
+      if (group === "guest") field("g-invite").readOnly = false;
+    }
   });
   if (!ran) say("One thing at a time: wait for the current step to finish.");
 }
@@ -125,7 +130,10 @@ function renderEvent() {
     if (memory && !count) {
       const go = el("button", "Open as the guest", "primary");
       go.dataset.guest = String(inv.seat);
-      go.onclick = () => { field("g-invite").value = b64.enc(inv); $("g-status").textContent = ""; $("g-public").textContent = ""; summarize(); show("guest"); };
+      go.onclick = () => {
+        if (field("g-invite").readOnly) return void ($("ev-status").textContent = "The guest is in the middle of a step: wait for it to finish.");
+        field("g-invite").value = b64.enc(inv); $("g-status").textContent = ""; $("g-public").textContent = ""; summarize(); show("guest");
+      };
       const both = el("span", "", "row");
       both.append(action, go);
       action = both;
@@ -200,6 +208,8 @@ const readInvite = () => {
 };
 const noteKey = () => `balance-${cfg!.poolAddress}`;
 const balanceOf = () => (cfg ? BigInt(load<Balance>(noteKey())?.value ?? 0) : 0n);
+/** A top-up that was sent but not finished. */
+const depositKey = () => `deposit-${cfg!.poolAddress}`;
 /** Tickets already bought in this browser, by seat slot, so one invite is not paid twice. */
 const boughtKey = () => `bought-${cfg!.poolAddress}`;
 function summarize() {
@@ -237,6 +247,10 @@ function summarize() {
   // so it is off while the balance covers the seat, and warned about when it does not.
   const topup = field("g-topup");
   if (!cfg) { /* static page: the practice-chain offer explains the grey buttons */ }
+  else if (load(depositKey())) {
+    topup.disabled = false;
+    topup.textContent = "Finish your earlier top-up";
+  }
   else if (invite && !bought && !expired && balance >= price) {
     topup.disabled = true;
     topup.textContent = "Top up not needed: balance ready";
@@ -254,6 +268,15 @@ function summarize() {
 }
 field("g-invite").oninput = summarize;
 $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
+  const finish = async (amount: bigint, earlier?: Deposit) => {
+    const note = await topUp(cfg!, await session("guest"), amount, say, (d) => save(depositKey(), d), earlier);
+    save(noteKey(), { commitment: note.commitment, value: note.value });
+    forget(depositKey());
+    say("Shielded balance ready. Top up early: deposits are public, and timing can give you away.");
+  };
+  // Money may already be in the pool: settle that before looking at anything else.
+  const earlier = load<Deposit>(depositKey());
+  if (earlier) return finish(BigInt(earlier.value), earlier);
   let price = 10n ** 16n, invite: Invite | undefined;
   if (field("g-invite").value.trim()) {
     invite = readInvite(); // a wrong-pool or damaged invite must not be topped up for
@@ -266,9 +289,7 @@ $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (s
     throw new Error(`You already have ${formatEther(balance)} tBNB shielded. A second top-up would replace it in this page's records, so it is switched off.`);
   if (balance > 0n && !confirm(`You already have ${formatEther(balance)} tBNB shielded, less than this seat. Topping up again replaces that note in this page's records: the first deposit could no longer be spent from this page. Top up anyway?`))
     return say("Kept your existing shielded balance. Nothing was deposited.");
-  const note = await topUp(cfg!, await session("guest"), topUpAmount(price), say);
-  save(noteKey(), { commitment: note.commitment, value: note.value });
-  say("Shielded balance ready. Top up early: deposits are public, and timing can give you away.");
+  await finish(topUpAmount(price));
 }, "guest").then(summarize);
 function clearTicket() {
   field("g-ticket").value = "";
@@ -399,7 +420,10 @@ field("d-file").onchange = async () => {
 };
 let camera: MediaStream | undefined;
 const video = $<HTMLVideoElement>("d-video");
+/** Moves on whenever the camera is put away, so a permission answered late does not switch it on again. */
+let cameraTurn = 0, cameraAsked = false;
 function stopCamera() {
+  cameraTurn++;
   camera?.getTracks().forEach((t) => t.stop());
   camera = undefined;
   video.hidden = true;
@@ -407,11 +431,19 @@ function stopCamera() {
 }
 $("d-camera").onclick = async () => {
   if (camera) return stopCamera();
+  if (cameraAsked) return; // a second click must not open a second stream that nothing would stop
+  cameraAsked = true;
+  const mine = cameraTurn;
   try {
-    camera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    if (mine !== cameraTurn) return void stream.getTracks().forEach((t) => t.stop());
+    camera = stream;
   } catch {
+    if (mine !== cameraTurn) return;
     clearVerdict(); // no scan happened, so no verdict: this is not a rejected ticket
     return void $("d-checks").replaceChildren(el("li", "No camera available: use an image or paste the ticket. Nothing was checked.", "skip"));
+  } finally {
+    cameraAsked = false;
   }
   clearVerdict();
   video.srcObject = camera;
