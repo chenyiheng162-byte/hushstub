@@ -121,6 +121,8 @@ function renderEvent() {
   }));
 }
 $("ev-create").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
+  // The door list and Cash out both cover only the seats of the current event.
+  if (load<Event_>(eventKey()) && !window.confirm("Replace the current event? Its invites and tickets will not pass the new door list, and Cash out will no longer cover its seats. Cash out first if any were paid.")) return say("Kept the current event.");
   const price = field("ev-price").value.trim();
   if (!/^\d{1,3}(\.\d{1,18})?$/.test(price) || !(Number(price) > 0)) throw new Error("Enter a price above 0 and below 1000 tBNB");
   say("Creating one payment request per seat");
@@ -142,8 +144,8 @@ $("ev-refresh").onclick = (e) => busy("ev-status", e.target as HTMLElement, asyn
 $("ev-cash").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
   const ev = load<Event_>(eventKey());
   if (!ev) throw new Error("Issue seats first");
-  const { value, count } = await cashOut(cfg!, await session("host"), ev.door, say);
-  say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) to the host wallet. This step is public.`);
+  const { value, count, left } = await cashOut(cfg!, await session("host"), ev.door, say);
+  say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) to the host wallet. This step is public.${left ? ` ${left} more paid ticket(s) are still in the pool: press Cash out tickets again.` : ""}`);
 });
 $("ev-door").onclick = (e) => {
   const ev = cfg && load<Event_>(eventKey());
@@ -182,6 +184,10 @@ function summarize() {
     const balance = BigInt(load<Balance>(noteKey())?.value ?? 0);
     if (!bought) clearTicket(); // the last ticket is not this invite's
     if (bought) { showTicket(bought); $("g-door").hidden = !memory; note = "already paid from this browser, your ticket is below"; }
+    else if (load(`pending-${cfg.poolAddress}-${String(invite.request.noteAddressHashes[0])}`)) {
+      canPay = true;
+      note = "an earlier payment may have gone through: press Pay privately and the pool is checked first";
+    }
     else if (isExpired(expiresAt)) note = "this invite expired, ask the host for a new one";
     else {
       canPay = balance >= price;
@@ -217,12 +223,27 @@ function showTicket(t: Ticket) {
 }
 $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
   const invite = readInvite();
-  const res = await payInvite(cfg!, await session("guest"), invite, load<Balance>(noteKey())!.commitment, say);
-  paidTx.set(res.ticket.noteAddressHash, res.hash);
-  document.body.dataset.payment = res.hash;
-  save(noteKey(), res.change ?? { commitment: "0", value: "0" });
-  save(boughtKey(), { ...load<Record<string, Ticket>>(boughtKey()), [String(invite.request.noteAddressHashes[0])]: res.ticket });
-  showTicket(res.ticket);
+  const slot = String(invite.request.noteAddressHashes[0]), pendingKey = `pending-${cfg!.poolAddress}-${slot}`;
+  const settle = (ticket: Ticket, change?: Balance) => {
+    save(noteKey(), change ?? { commitment: "0", value: "0" });
+    save(boughtKey(), { ...load<Record<string, Ticket>>(boughtKey()), [slot]: ticket });
+    forget(pendingKey);
+    showTicket(ticket);
+  };
+  // An earlier attempt may have landed after this page gave up on it: ask the pool before paying again.
+  const pending = load<{ ticket: Ticket; change?: Balance }>(pendingKey);
+  if (pending && (await chainLookup(cfg!)(cfg!.poolAddress, BigInt(pending.ticket.commitment))) > 0n) {
+    settle(pending.ticket, pending.change);
+    $("g-door").hidden = !memory;
+    return say("Your earlier payment did reach the pool, so nothing was sent again. This ticket is your receipt.");
+  }
+  const res = await payInvite(cfg!, await session("guest"), invite, load<Balance>(noteKey())!.commitment, say,
+    (ticket, change) => save(pendingKey, { ticket, change }));
+  if (res.hash) {
+    paidTx.set(res.ticket.noteAddressHash, res.hash);
+    document.body.dataset.payment = res.hash;
+  }
+  settle(res.ticket, res.change);
   say(memory ? "Paid privately. This ticket is your receipt: take it to the door." : "Paid privately. This ticket is your receipt.");
   $("g-door").hidden = !memory;
 }).then(summarize);
@@ -230,7 +251,7 @@ $("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value;
 $("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
 $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (say) => {
   const text = field("g-ticket").value, hash = text && paidTx.get((JSON.parse(text) as Ticket).noteAddressHash);
-  if (!hash) return void say(text ? "This ticket was paid before the page was loaded, so its transaction is not known here." : "Pay for a seat first.");
+  if (!hash) return void say(text ? "This page does not know the transaction that paid this ticket (it was paid earlier, or the relayer did not report it)." : "Pay for a seat first.");
   say("Reading the transaction…");
   const tx = await publicClient(cfg!).getTransaction({ hash });
   const receipt = await publicClient(cfg!).getTransactionReceipt({ hash });

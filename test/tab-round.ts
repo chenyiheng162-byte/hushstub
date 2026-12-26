@@ -23,7 +23,7 @@ export async function round({ cfg, chain }: Tab, say: (s: string) => void) {
   const first = await payInvite(cfg, guest, invites[0], note.commitment, say);
   assert.equal(first.change?.value, String(parseEther("0.04")));
   const second = await payInvite(cfg, guest, invites[1], first.change!.commitment, say);
-  const tx = await publicClient(cfg).getTransaction({ hash: first.hash });
+  const tx = await publicClient(cfg).getTransaction({ hash: first.hash! });
   assert.equal(tx.from.toLowerCase(), cfg.relayer.toLowerCase());
   for (const secret of [guest.address, host.address]) assert.ok(!tx.input.toLowerCase().includes(secret.slice(2).toLowerCase()));
 
