@@ -8,6 +8,7 @@ import { chromium, type Page } from "playwright-core";
 const dist = new URL("../web/dist", import.meta.url).pathname;
 const sample = JSON.parse(readFileSync(dist + "/sample.json", "utf8"));
 let hold = false;
+let down = false;
 const held: (() => void)[] = [];
 const rpc = (res: ServerResponse, id: unknown, result: string) => {
   res.writeHead(200, { "content-type": "application/json" });
@@ -24,6 +25,7 @@ const site = createServer((req, res) => {
     req.on("data", (d) => (body += d));
     return void req.on("end", () => {
       const { id } = JSON.parse(body);
+      if (down) return void res.writeHead(503).end();
       const answer = () => rpc(res, id, "0x" + "1".padStart(64, "0")); // every commitment is in the pool
       if (hold) held.push(answer); else answer();
     });
@@ -101,6 +103,16 @@ try {
   await Promise.all([settled(page), settled(other)]);
   assert.deepEqual([await verdict(page), await verdict(other)].sort(), ["ADMIT", "REJECT"], "two tabs of one browser share the used list");
   console.log("ok: two tabs checking at once admit the seat once");
+
+  await page.click("#d-reset");
+  down = true;
+  await page.click("#d-check");
+  await page.waitForFunction(() => document.getElementById("d-verdict")!.textContent === "NOT CHECKED", undefined, { timeout: 60_000 });
+  down = false;
+  await page.click("#d-check");
+  await settled(page);
+  assert.equal(await verdict(page), "ADMIT", "a check that could not be made must not use up the seat");
+  console.log("ok: an unreachable chain is not a REJECT");
 
   assert.deepEqual(errors, []);
 } finally {
