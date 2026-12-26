@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import qrcode from "qrcode-generator";
 import { poseidon } from "../web/src/pool.ts";
-import { commitmentOf, isExpired, parseTicket, isInvite, paymentsBySeat, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
+import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, isInvite, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
 
 const h = await poseidon();
 const token = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as const;
@@ -95,9 +95,80 @@ test("junk at the door is explained in words, not as an engine error", () => {
 });
 
 test("a pasted code that decodes to something else is not read as an invite", () => {
-  const good = { v: 1, event: "E", seat: 1, request: { amount: "0x2386f26fc10000", noteAddressHashes: ["11"] } };
+  const good = { v: 1, event: "E", seat: 1, chainId: 97, poolVault: door.poolVault,
+    request: { amount: "0x2386f26fc10000", noteAddressHashes: ["11"], tokenId: token } };
   assert.equal(isInvite(good), true);
-  for (const bad of [null, 1, "x", [], {}, { seat: 1 }, { seat: 1, request: {} }, { ...good, request: { ...good.request, amount: "lots" } }, { ...good, request: { amount: "1", noteAddressHashes: [] } }]) {
+  for (const bad of [null, 1, "x", [], {}, { seat: 1 }, { seat: 1, request: {} },
+    { ...good, request: { ...good.request, amount: "lots" } },
+    { ...good, request: { ...good.request, noteAddressHashes: [] } },
+    { ...good, request: { ...good.request, noteAddressHashes: ["junk"] } },
+    { ...good, poolVault: undefined }, { ...good, chainId: "97" }, { ...good, seat: 0 }]) {
     assert.equal(isInvite(bad), false, JSON.stringify(bad));
   }
+});
+
+test("an invite for the wrong pool, chain, token or amount is refused before any top-up", () => {
+  const good = { v: 1, event: "E", seat: 1, chainId: 97, poolVault: door.poolVault,
+    request: { amount: "100", noteAddressHashes: ["11"], tokenId: token, expiresAt: "9999999999999" } };
+  const here = { chainId: 97, poolVault: door.poolVault };
+  assert.equal(inviteProblem(good, here), undefined);
+  assert.match(inviteProblem({ ...good, chainId: 56 }, here)!, /another chain or pool/);
+  assert.match(inviteProblem({ ...good, poolVault: "0x2222222222222222222222222222222222222222" }, here)!, /another chain or pool/);
+  assert.match(inviteProblem({ ...good, request: { ...good.request, amount: "0" } }, here)!, /amount no seat costs/);
+  assert.match(inviteProblem({ ...good, request: { ...good.request, amount: String(2000n * 10n ** 18n) } }, here)!, /amount no seat costs/);
+  assert.match(inviteProblem({ ...good, request: { ...good.request, tokenId: "0x1234" } }, here)!, /native coin/);
+  assert.match(inviteProblem({ ...good, request: { ...good.request, expiresAt: "soon" } }, here)!, /not an invite/);
+});
+
+test("a door list or ticket with the wrong shape gets words, not an engine error", () => {
+  assert.deepEqual(parseDoorList(JSON.stringify(door)), door);
+  for (const bad of ["{}", "[]", JSON.stringify({ ...door, seats: undefined }), JSON.stringify({ ...door, seats: [] }),
+    JSON.stringify({ ...door, poolVault: "0x1234" }), JSON.stringify({ ...door, price: "lots" }),
+    JSON.stringify({ ...door, seats: [{ seat: 1 }] }), JSON.stringify({ ...door, chainId: "97" })]) {
+    assert.throws(() => parseDoorList(bad), (e: Error) => /not a door list/.test(e.message) && !/Cannot read|undefined \(reading/.test(e.message), bad);
+  }
+  const { poolVault: _gone, ...noPool } = good;
+  assert.throws(() => parseTicket(JSON.stringify(noPool)), /not a Hushstub ticket: its pool address/);
+  assert.throws(() => parseTicket(JSON.stringify({ ...good, seat: 0 })), /its seat or chain/);
+});
+
+test("a node that did not answer is told apart from a wrong ticket", () => {
+  assert.equal(nodeUnreachable(new Error("HTTP request failed. URL: https://x Request body: {}")), true);
+  assert.equal(nodeUnreachable(new Error("Failed to fetch")), true);
+  assert.equal(nodeUnreachable(new Error("That is not a ticket")), false);
+  assert.equal(nodeUnreachable(new Error("Door list is for another pool")), false);
+});
+
+test("cashed-out seats are counted apart from paid ones", () => {
+  const notes = [
+    { noteAddressHash: "11", value: "100", status: "SPENT" },
+    { noteAddressHash: "11", value: "100", status: "ACTIVE" },
+    { noteAddressHash: "22", value: "100", status: "EXITED" },
+    { noteAddressHash: "22", value: "99", status: "SPENT" },
+  ];
+  assert.deepEqual([...cashedBySeat(door, notes)], [[1, 1], [2, 1]]);
+  assert.equal(seatState(1, 0), "PAID");
+  assert.equal(seatState(1, 1), "CASHED OUT");
+  assert.equal(seatState(2, 1), "PAID x2: 1 cashed out, 1 still in the pool");
+  assert.equal(seatState(0, 0), "");
+});
+
+test("a blank or nonsense seat count is an error, not a silent 1", () => {
+  assert.equal(seatCount("1"), 1);
+  assert.equal(seatCount(" 20 "), 20);
+  for (const bad of ["", "0", "21", "2.5", "-1", "many"]) assert.throws(() => seatCount(bad), /whole number of seats/, bad);
+  assert.equal(plural(1, "seat"), "1 seat");
+  assert.equal(plural(3, "seat"), "3 seats");
+});
+
+test("one job per group at a time; a second click is refused, not raced", async () => {
+  const run = oneAtATime();
+  let release!: () => void, ran = 0;
+  const first = run("host", async () => { ran++; await new Promise<void>((r) => (release = r)); });
+  assert.equal(await run("host", async () => { ran++; }), false, "same group while busy");
+  assert.equal(await run("guest", async () => { ran++; }), true, "another group may run");
+  release();
+  assert.equal(await first, true);
+  assert.equal(await run("host", async () => { ran++; }), true, "free again afterwards");
+  assert.equal(ran, 3);
 });
