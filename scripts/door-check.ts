@@ -9,6 +9,7 @@ const dist = new URL("../web/dist", import.meta.url).pathname;
 const sample = JSON.parse(readFileSync(dist + "/sample.json", "utf8"));
 let hold = false;
 let down = false;
+let failRpc = false;
 const held: (() => void)[] = [];
 const rpc = (res: ServerResponse, id: unknown, result: string) => {
   res.writeHead(200, { "content-type": "application/json" });
@@ -16,7 +17,7 @@ const rpc = (res: ServerResponse, id: unknown, result: string) => {
 };
 const site = createServer((req, res) => {
   const path = new URL(req.url!, "http://x").pathname;
-  if (path === "/config") {
+  if (path === "/config" && !req.headers.referer?.includes("static")) {
     res.writeHead(200, { "content-type": "application/json" });
     return void res.end(JSON.stringify({ chainId: 97, base: url.slice(0, -1), poolAddress: sample.door.poolVault }));
   }
@@ -26,6 +27,7 @@ const site = createServer((req, res) => {
     return void req.on("end", () => {
       const { id } = JSON.parse(body);
       if (down) return void res.writeHead(503).end();
+      if (failRpc) { res.writeHead(500); return void res.end("node down"); }
       const answer = () => rpc(res, id, "0x" + "1".padStart(64, "0")); // every commitment is in the pool
       if (hold) held.push(answer); else answer();
     });
@@ -46,10 +48,11 @@ const errors: string[] = [];
 async function door(): Promise<Page> {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => void d.accept());
   await page.goto(url);
   await page.waitForSelector("body[data-ready]");
   await page.click('nav button[data-tab="door"]');
-  await page.click("#door summary");
+  await page.click("#door details:has(#d-list) summary");
   await page.fill("#d-list", JSON.stringify(sample.door));
   await page.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
   return page;
@@ -57,6 +60,11 @@ async function door(): Promise<Page> {
 const verdict = (page: Page) => page.textContent("#d-verdict");
 const settled = (page: Page) => page.waitForSelector("#d-verdict.ok, #d-verdict.bad", { timeout: 20_000 });
 const waiting = async (n: number) => { for (let i = 0; held.length < n; i++) { assert.ok(i < 400, "the page never asked the chain"); await new Promise((r) => setTimeout(r, 25)); } };
+const reset = async (page: Page) => {
+  await page.evaluate(() => { const d = document.querySelector("#d-reset")!.closest("details")!; if (!d.open) d.querySelector("summary")!.click(); });
+  await page.click("#d-reset");
+  await page.waitForTimeout(300); // let the admitted-seats delete land before the next check
+};
 const release = async () => { hold = false; held.splice(0).forEach((f) => f()); await new Promise((r) => setTimeout(r, 500)); };
 try {
   const page = await door();
@@ -69,7 +77,7 @@ try {
   assert.equal(await verdict(page), "Waiting", "ADMIT must not stay beside a different ticket");
   console.log("ok: editing the ticket clears the verdict");
 
-  await page.click("#d-reset");
+  await reset(page);
   await page.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
   hold = true;
   await page.click("#d-check");
@@ -83,17 +91,18 @@ try {
   assert.equal(await verdict(page), "ADMIT", "a dropped check must not use up the seat");
   console.log("ok: a late answer for a replaced ticket is dropped");
 
-  await page.click("#d-reset");
+  await reset(page);
   hold = true;
-  await page.click("#d-check");
-  await page.click("#d-check");
-  await waiting(2);
+  await page.evaluate(() => { const b = document.querySelector<HTMLButtonElement>("#d-check")!; b.click(); b.click(); });
+  assert.equal(await page.isDisabled("#d-check"), true, "Check is disabled while checking");
+  assert.equal(await page.textContent("#d-check"), "Checking…");
+  await waiting(1);
   await release();
   await settled(page);
   assert.equal(await verdict(page), "ADMIT", "a double click must not turn a paid guest away");
   console.log("ok: a double click admits once");
 
-  await page.click("#d-reset");
+  await reset(page);
   const other = await door();
   hold = true;
   await page.click("#d-check");
@@ -104,7 +113,7 @@ try {
   assert.deepEqual([await verdict(page), await verdict(other)].sort(), ["ADMIT", "REJECT"], "two tabs of one browser share the used list");
   console.log("ok: two tabs checking at once admit the seat once");
 
-  await page.click("#d-reset");
+  await reset(page);
   down = true;
   await page.click("#d-check");
   await page.waitForFunction(() => document.getElementById("d-verdict")!.textContent === "NOT CHECKED", undefined, { timeout: 60_000 });
@@ -114,6 +123,7 @@ try {
   assert.equal(await verdict(page), "ADMIT", "a check that could not be made must not use up the seat");
   console.log("ok: an unreachable chain is not a REJECT");
 
+  page.removeAllListeners("dialog"); // the two checks below answer their own dialogs
   await page.click('nav button[data-tab="guest"]');
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("refused")); });
   const asked = page.waitForEvent("dialog").then(async (d) => { const offered = d.defaultValue(); await d.dismiss(); return offered; });
@@ -131,6 +141,116 @@ try {
   await page.waitForFunction(() => document.getElementById("ev-status")!.textContent === "Kept the current event.");
   assert.deepEqual(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).door, `hushstub:event-${sample.door.poolVault}`), sample.door);
   console.log("ok: a second Issue seats asks before replacing the event");
+  // A node that does not answer is NOT CHECKED, never a red REJECT, and the seat stays unused.
+  page.on("dialog", (d) => void d.accept());
+  await page.click('nav button[data-tab="door"]');
+  await reset(page);
+  await page.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
+  failRpc = true;
+  await page.click("#d-check");
+  await page.waitForSelector("#d-verdict.unknown", { timeout: 20_000 });
+  assert.equal(await verdict(page), "NOT CHECKED");
+  const why = await page.textContent("#d-checks");
+  assert.match(why!, /Could not ask the chain/);
+  assert.doesNotMatch(why!, /HTTP request|Request body|viem/);
+  assert.equal(await page.isDisabled("#d-check"), false, "Check is usable again after a failed lookup");
+  failRpc = false;
+  await page.click("#d-check");
+  await settled(page);
+  assert.equal(await verdict(page), "ADMIT", "a check that could not run must not use up the seat");
+  console.log("ok: an unanswered node is NOT CHECKED, without library jargon");
+
+  // A door list with the wrong shape is refused in words.
+  await page.fill("#d-list", "{}");
+  assert.match((await page.textContent("#d-event"))!, /not a door list/);
+  await page.click("#d-check");
+  await settled(page);
+  assert.equal(await verdict(page), "REJECT");
+  assert.doesNotMatch((await page.textContent("#d-checks"))!, /Cannot read properties/);
+  await page.fill("#d-list", JSON.stringify(sample.door));
+  console.log("ok: a malformed door list gets a human reason");
+
+  // No camera is not a rejected ticket.
+  await page.click("#d-camera");
+  await page.waitForFunction(() => document.querySelector("#d-checks")?.textContent?.includes("camera"), undefined, { timeout: 10_000 });
+  assert.notEqual(await verdict(page), "REJECT");
+  assert.equal(await page.getAttribute("#d-verdict", "class"), "verdict");
+  console.log("ok: no camera leaves the verdict neutral");
+  await page.close(); await other.close();
+
+  // Host and guest with a paid, partly cashed event and a shielded balance already in place.
+  const pool = sample.door.poolVault;
+  const invites = sample.door.seats.map((s: any) => ({ v: 1, event: sample.door.event, seat: s.seat, chainId: 97,
+    poolVault: pool, request: { amount: sample.door.price, noteAddressHashes: [s.noteAddressHash],
+      tokenId: sample.door.tokenId, expiresAt: String(Date.now() + 86_400_000) } }));
+  const seeded = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await seeded.addInitScript(([pool, door, invites, ticket]) => {
+    const w = window as any;
+    w.__asks = [] as string[];
+    w.confirm = (m: string) => { w.__asks.push(m); return false; };
+    localStorage.setItem(`hushstub:event-${pool}`, JSON.stringify({ door, invites, paid: { 1: 1, 2: 2 }, cashed: { 1: 1, 2: 1 } }));
+    localStorage.setItem(`hushstub:balance-${pool}`, JSON.stringify({ commitment: "1", value: "50000000000000000" }));
+    localStorage.setItem(`hushstub:bought-${pool}`, JSON.stringify({ [String(door.seats[2].noteAddressHash)]: ticket }));
+    try { (navigator.clipboard as any).writeText = () => Promise.reject(new Error("denied")); } catch { /* copy check below will say */ }
+    try { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } }); } catch { /* as above */ }
+  }, [pool, sample.door, invites, sample.tickets.genuine] as const);
+  const host = await seeded.newPage();
+  host.on("pageerror", (e) => errors.push(e.message));
+  await host.goto(url);
+  await host.waitForSelector("body[data-ready]");
+  const seatsText = await host.textContent("#ev-list");
+  assert.match(seatsText!, /CASHED OUT/, "a withdrawn seat says so");
+  assert.match(seatsText!, /PAID x2: 1 cashed out, 1 still in the pool/);
+  await host.fill("#ev-seats", "");
+  await host.click("#ev-create");
+  assert.match((await host.textContent("#ev-status"))!, /whole number of seats/, "a blank seat count is an error, not a silent 1");
+  await host.fill("#ev-seats", "2");
+  await host.click("#ev-create");
+  assert.match((await host.textContent("#ev-status"))!, /Kept/, "declining keeps the paid event");
+  const asks = await host.evaluate(() => (window as any).__asks as string[]);
+  assert.match(asks[0], /Replace the current event/);
+  assert.match(asks[0], /Cash out first/);
+  await host.click("#ev-backup");
+  assert.match((await host.textContent("#ev-status"))!, /not downloaded/);
+  assert.match((await host.evaluate(() => (window as any).__asks as string[])).at(-1)!, /private keys in plain text/);
+  await host.click("#ev-door");
+  await host.waitForFunction(() => document.querySelector("#ev-door")?.textContent?.includes("Copy failed"));
+  console.log("ok: host overwrite, backup and copy failures are said out loud");
+
+  await host.click('nav button[data-tab="guest"]');
+  const code = Buffer.from(JSON.stringify(invites[2])).toString("base64");
+  await host.fill("#g-invite", code);
+  assert.notEqual(await host.inputValue("#g-ticket"), "", "the bought ticket shows for its invite");
+  await host.fill("#g-invite", "hello junk");
+  assert.equal(await host.inputValue("#g-ticket"), "", "junk invite clears the old ticket");
+  assert.equal(await host.textContent("#g-qr"), "");
+  assert.equal(await host.textContent("#g-status"), "");
+  assert.doesNotMatch((await host.textContent("#g-topup"))!, /Top up [\d.]+ tBNB into/, "no amount for a junk invite");
+  await host.fill("#g-invite", Buffer.from(JSON.stringify(invites[0])).toString("base64")); // not bought here, balance covers it
+  assert.equal(await host.isDisabled("#g-topup"), true, "a second top-up cannot replace the balance");
+  assert.match((await host.textContent("#g-topup"))!, /not needed/);
+  console.log("ok: junk invites clear old results and a ready balance blocks top-up");
+  await seeded.close();
+
+  // The static page: grey buttons explained, chain reads and the practice chain fail in words
+  // with a next step, when no public node answers.
+  const stat = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const sp = await stat.newPage();
+  sp.on("pageerror", (e) => errors.push(e.message));
+  await sp.route(/publicnode|drpc|bnbchain\.org|bsc-dataseed/, (r) => void r.abort());
+  await sp.goto(url + "?static");
+  await sp.waitForSelector("body[data-ready]");
+  await sp.click('nav button[data-tab="host"]');
+  assert.equal(await sp.isVisible("#ev-static"), true, "grey host buttons are explained");
+  await sp.click("#sc-read");
+  await sp.waitForFunction(() => document.querySelector("#sc-out")?.textContent?.includes("no public BSC testnet node answered"), undefined, { timeout: 30_000 });
+  assert.doesNotMatch((await sp.textContent("#sc-out"))!, /HTTP request|Request body|viem@/);
+  await sp.evaluate(() => document.querySelector<HTMLButtonElement>("#host .tab-offer .primary")!.click());
+  await sp.waitForFunction(() => document.querySelector("#tab-status-host")?.textContent?.includes("could not start"), undefined, { timeout: 30_000 });
+  const nextSteps = await sp.evaluate(() => [...document.querySelectorAll("#tab-status-host button")].map((b) => b.textContent));
+  assert.deepEqual(nextSteps, ["Watch the video", "Walk through the round instead"]);
+  console.log("ok: static page failures are neutral and offer a next step");
+  await stat.close();
 
   assert.deepEqual(errors, []);
 } finally {
