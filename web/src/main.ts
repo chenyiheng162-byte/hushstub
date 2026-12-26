@@ -73,7 +73,13 @@ document.querySelectorAll<HTMLElement>("nav button").forEach((b) => (b.onclick =
 interface Event_ { door: DoorList; invites: Invite[]; paid: Record<number, number>; cashed?: Record<number, number> }
 const eventKey = () => `event-${cfg!.poolAddress}`;
 /** Only say Copied when the clipboard really took it; otherwise the guest leaves without the code. */
+const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
 async function copyText(button: HTMLElement, text: string) {
+  // The word is about one copy: leave it up and it reads as true of the next ticket or door list.
+  const old = labels.get(button);
+  if (old) clearTimeout(old.timer);
+  const label = old?.text ?? button.textContent!;
+  labels.set(button, { text: label, timer: window.setTimeout(() => { button.textContent = label; labels.delete(button); }, 3000) });
   try {
     await navigator.clipboard.writeText(text);
     button.textContent = "Copied";
@@ -107,6 +113,12 @@ function renderEvent() {
     else if (expired) {
       action = el("button", "Expired: issue again");
       action.onclick = () => busy("ev-status", action, async (say) => {
+        // Another tab may have replaced the event or this seat since the list was drawn: never write the old one back.
+        const ev = load<Event_>(eventKey());
+        if (!ev || ev.door.seats[i]?.noteAddressHash !== slot.noteAddressHash) {
+          renderEvent();
+          return say("The event changed since this list was drawn. The list is up to date now; nothing was issued.");
+        }
         say("Checking that the old invite was not paid");
         await refreshPayments(ev);
         if (!ev.paid[inv.seat]) {
@@ -266,7 +278,8 @@ function summarize() {
   }
   field("g-pay").disabled = !canPay;
 }
-field("g-invite").oninput = summarize;
+// A new code starts clean: "Paid" or an error about the last one would read as being about this one.
+field("g-invite").oninput = () => { $("g-status").textContent = ""; $("g-public").textContent = ""; summarize(); };
 $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
   const finish = async (amount: bigint, earlier?: Deposit) => {
     const note = await topUp(cfg!, await session("guest"), amount, say, (d) => save(depositKey(), d), earlier);
@@ -314,6 +327,13 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
     forget(pendingKey);
     showTicket(ticket);
   };
+  // Another tab of this browser may have paid this seat after this page last looked.
+  const already = load<Record<string, Ticket>>(boughtKey())?.[slot];
+  if (already) {
+    showTicket(already);
+    $("g-door").hidden = !memory;
+    return say("This invite was already paid from this browser, so nothing was sent again. This ticket is your receipt.");
+  }
   // An earlier attempt may have landed after this page gave up on it: ask the pool before paying again.
   const pending = load<{ ticket: Ticket; change?: Balance }>(pendingKey);
   if (pending && (await chainLookup(cfg!)(cfg!.poolAddress, BigInt(pending.ticket.commitment))) > 0n) {
@@ -337,7 +357,11 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
   $("g-door").hidden = !memory;
 }, "guest").then(summarize);
 $("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
-$("g-copy").onclick = (e) => void copyText(e.target as HTMLElement, field("g-ticket").value);
+$("g-copy").onclick = (e) => {
+  const text = field("g-ticket").value;
+  if (!text) return void ($("g-status").textContent = "No ticket to copy yet: pay for a seat first.");
+  void copyText(e.target as HTMLElement, text);
+};
 $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (say) => {
   const text = field("g-ticket").value, ticket = text ? (JSON.parse(text) as Ticket) : undefined, hash = ticket && paidTx.get(ticket.noteAddressHash);
   if (!ticket || !hash) return void say(text ? "This page does not know the transaction that paid this ticket (it was paid earlier, or the relayer did not report it)." : "Pay for a seat first.");
