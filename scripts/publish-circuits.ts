@@ -1,4 +1,4 @@
-// Puts the circuits one ticket needs next to the built page (web/dist/circuits), so a visitor does not depend on 0xbow's
+// Puts the circuits for buying one ticket and cashing out one or two next to the built page (web/dist/circuits), so a visitor does not depend on 0xbow's
 // download host. Optional: without them the page downloads from there. GPL-3.0 files, see web/public/NOTICE.txt.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,7 +23,7 @@ async function download(cid: string): Promise<Buffer> {
   throw new Error(`download failed: ${why} ${cid}`);
 }
 let total = 0;
-for (const name of ["deposit", "transact_1x2", "transact_1x1"]) {
+for (const name of ["deposit", "transact_1x2", "transact_1x1", "transact_2x1"]) {
   const c = (DEFAULT_CIRCUIT_MANIFEST as Record<string, Record<string, string>>)[name];
   for (const kind of ["wasm", "provingKey", "verificationKey"]) {
     const cid = c[kind], to = new URL(cid, dir);
