@@ -65,8 +65,9 @@ const show = (tab: string) => {
 document.querySelectorAll<HTMLElement>("nav button").forEach((b) => (b.onclick = () => show(b.dataset.tab!)));
 
 // ---- host
-interface Event_ { door: DoorList; invites: Invite[]; paid: Record<number, number> }
+interface Event_ { door: DoorList; invites: Invite[]; paid: Record<number, number>; cashed?: Record<number, number> }
 const eventKey = () => `event-${cfg!.poolAddress}`;
+/** Only say Copied when the clipboard really took it; otherwise the guest leaves without the code. */
 async function copyText(button: HTMLElement, text: string) {
   try {
     await navigator.clipboard.writeText(text);
@@ -83,6 +84,9 @@ async function refreshPayments(ev: Event_) {
   await host.session.discoverNotes({ fromBlock: host.fromBlock });
   const account = await host.session.exportAccount();
   ev.paid = Object.fromEntries(paymentsBySeat(ev.door, account.notes));
+  // A note the SDK has not marked spent yet must not un-cash a seat this page already withdrew.
+  const seen = cashedBySeat(ev.door, account.notes);
+  ev.cashed = Object.fromEntries(ev.door.seats.map((s) => [s.seat, Math.max(ev.cashed?.[s.seat] ?? 0, seen.get(s.seat) ?? 0)]));
   save(eventKey(), ev);
 }
 function renderEvent() {
@@ -94,7 +98,7 @@ function renderEvent() {
     const count = ev.paid[inv.seat] ?? 0;
     const expired = isExpired(slot.expiresAt);
     let action: HTMLElement;
-    if (count) action = el("span", count > 1 ? `PAID x${count}: admits one, refund the rest` : "PAID", "paid");
+    if (count) action = el("span", seatState(count, ev.cashed?.[inv.seat] ?? 0), "paid");
     else if (expired) {
       action = el("button", "Expired: issue again");
       action.onclick = () => busy("ev-status", action, async (say) => {
@@ -136,28 +140,34 @@ $("ev-create").onclick = (e) => busy("ev-status", e.target as HTMLElement, async
   if (load<Event_>(eventKey()) && !window.confirm("Replace the current event? Its invites and tickets will not pass the new door list, and Cash out will no longer cover its seats. Cash out first if any were paid.")) return say("Kept the current event.");
   const price = field("ev-price").value.trim();
   if (!/^\d{1,3}(\.\d{1,18})?$/.test(price) || !(Number(price) > 0)) throw new Error("Enter a price above 0 and below 1000 tBNB");
+  const seats = seatCount(field("ev-seats").value);
   say("Creating one payment request per seat");
-  const seats = Math.min(20, Math.max(1, Number(field("ev-seats").value) | 0));
   const made = await createEvent(cfg!, await session("host"), field("ev-name").value.trim() || "Event", price, seats);
-  save(eventKey(), { ...made, paid: {} });
+  save(eventKey(), { ...made, paid: {}, cashed: {} });
   renderEvent();
-  say(`${seats} seats issued. Invites are valid for 7 days. The host needs no gas and no registration.`);
+  say(`${plural(seats, "seat")} issued. Invites are valid for 7 days. The host needs no gas and no registration.`);
   if (memory) $("ev-list").scrollIntoView({ block: "center", behavior: "smooth" });
-});
+}, "host");
 $("ev-refresh").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
   const ev = load<Event_>(eventKey());
   if (!ev) throw new Error("Issue seats first");
   say("Scanning the pool for notes addressed to your seats");
   await refreshPayments(ev);
   renderEvent();
-  say(`${ev.door.seats.filter((s) => ev.paid[s.seat]).length} of ${ev.door.seats.length} seats paid`);
-});
+  const paid = ev.door.seats.filter((s) => ev.paid[s.seat]).length;
+  const cashed = ev.door.seats.filter((s) => (ev.cashed?.[s.seat] ?? 0) >= (ev.paid[s.seat] ?? 0) && ev.paid[s.seat]).length;
+  say(`${paid} of ${plural(ev.door.seats.length, "seat")} paid${cashed ? `, ${cashed} cashed out` : ""}`);
+}, "host");
 $("ev-cash").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
   const ev = load<Event_>(eventKey());
   if (!ev) throw new Error("Issue seats first");
-  const { value, count, left } = await cashOut(cfg!, await session("host"), ev.door, say);
+  const { value, count, left, seats } = await cashOut(cfg!, await session("host"), ev.door, say);
+  ev.cashed = { ...ev.cashed };
+  for (const seat of seats) ev.cashed[seat] = (ev.cashed[seat] ?? 0) + 1;
+  save(eventKey(), ev);
+  renderEvent();
   say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) to the host wallet. This step is public.${left ? ` ${left} more paid ticket(s) are still in the pool: press Cash out tickets again.` : ""}`);
-});
+}, "host");
 $("ev-door").onclick = (e) => {
   const ev = cfg && load<Event_>(eventKey());
   if (!ev) return void ($("ev-status").textContent = "Issue seats first");
@@ -166,7 +176,10 @@ $("ev-door").onclick = (e) => {
   void copyText(e.target as HTMLElement, text); // no keys in here, only slots, price and pool
 };
 $("ev-backup").onclick = () => {
-  // Losing this data can make received notes unspendable, so the host can export it.
+  // Losing this data can make received notes unspendable, so the host can export it. It also holds
+  // the in-app private keys in plain text, so nobody downloads it by accident or sends it on.
+  if (!confirm("This backup contains your in-app private keys in plain text. Anyone with the file can spend what this browser holds. Keep it private and never send it to anyone. Download it?"))
+    return void ($("ev-status").textContent = "Backup not downloaded.");
   const data = Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith("hushstub")).map((k) => [k, localStorage.getItem(k)]));
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([JSON.stringify(data)])), download: "hushstub-backup.json" });
   a.click();
