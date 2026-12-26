@@ -111,7 +111,8 @@ export async function topUp(cfg: StackConfig, guest: Session, amount: bigint, sa
 }
 
 /** Guest: pay an invite privately. The relayer submits, so the guest wallet never appears in this tx. */
-export async function payInvite(cfg: StackConfig, guest: Session, invite: Invite, inputCommitment: string, say: (s: string) => void) {
+export async function payInvite(cfg: StackConfig, guest: Session, invite: Invite, inputCommitment: string, say: (s: string) => void,
+  keep?: (ticket: Ticket, change?: { commitment: string; value: string }) => void) {
   if (invite.chainId !== cfg.chainId || invite.poolVault.toLowerCase() !== cfg.poolAddress.toLowerCase())
     throw new Error("This invite is for another chain or pool");
   await cfg.warm?.(["transact_1x2"], say); // one note in; the price and the change out
@@ -127,10 +128,20 @@ export async function payInvite(cfg: StackConfig, guest: Session, invite: Invite
     noteAddressHash: String(note.noteAddressHash), tokenId: NATIVE, value: BigInt(note.value).toString(),
     label: String(note.label), commitment: String(note.commitment),
   };
+  const left = change ? { commitment: String(change.commitment), value: BigInt(change.value).toString() } : undefined;
+  keep?.(ticket, left); // before anything is sent: once the payment is in the pool, this is the only receipt
   say("Sending through the relayer");
-  const { hash } = await api<{ hash: Hex }>(cfg, "/relay", { tx: prepared.executeOptions.transactTx });
-  await guest.session.discoverNotes({ fromBlock: guest.fromBlock });
-  return { ticket, hash, change: change ? { commitment: String(change.commitment), value: BigInt(change.value).toString() } : undefined };
+  let hash: Hex | undefined;
+  try {
+    ({ hash } = await api<{ hash: Hex }>(cfg, "/relay", { tx: prepared.executeOptions.transactTx }));
+  } catch (e) {
+    // The relayer can fail after sending (a slow receipt, a dropped connection). The pool knows whether it landed.
+    const at = await chainLookup(cfg)(cfg.poolAddress, BigInt(ticket.commitment)).catch(() => 0n);
+    if (at === 0n) throw e;
+  }
+  // Only a refresh of the local balance: the payment stands whether or not it works.
+  await guest.session.discoverNotes({ fromBlock: guest.fromBlock }).catch((e: unknown) => console.warn(e));
+  return { ticket, hash, change: left };
 }
 
 /**
@@ -142,7 +153,8 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   await host.session.discoverNotes({ fromBlock: host.fromBlock });
   const account = await host.session.exportAccount();
   const slots = new Set(door.seats.map((s) => BigInt(s.noteAddressHash)));
-  const notes = account.notes.filter((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent/i.test(String(n.status))).slice(0, 5);
+  const unspent = account.notes.filter((n: any) => slots.has(BigInt(n.noteAddressHash)) && !/spent/i.test(String(n.status)));
+  const notes = unspent.slice(0, 5);
   if (!notes.length) throw new Error("Nothing to cash out");
   const total: bigint = notes.reduce((sum: bigint, n: any) => sum + BigInt(n.value), 0n);
   await api(cfg, "/faucet", { address: host.address, amount: 0n }); // gas only
@@ -152,7 +164,7 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   say(`Proving and withdrawing ${notes.length} ticket note(s) in one transaction`);
   await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
     recipientAddress: host.address, processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
-  return { value: total, count: notes.length };
+  return { value: total, count: notes.length, left: unspent.length - notes.length };
 }
 
 export async function poseidon() {

@@ -123,6 +123,15 @@ try {
   await page.waitForFunction(() => document.getElementById("g-copy")!.textContent === "Copy failed");
   console.log("ok: a refused copy is not called Copied");
 
+  await page.click('nav button[data-tab="host"]');
+  await page.evaluate(([door]) => localStorage.setItem(`hushstub:event-${door.poolVault}`, JSON.stringify({ door, invites: [], paid: {} })), [sample.door]);
+  const replace = page.waitForEvent("dialog").then((d) => d.dismiss().then(() => d.type()));
+  await page.click("#ev-create");
+  assert.equal(await replace, "confirm", "an existing event is not replaced without asking");
+  await page.waitForFunction(() => document.getElementById("ev-status")!.textContent === "Kept the current event.");
+  assert.deepEqual(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!).door, `hushstub:event-${sample.door.poolVault}`), sample.door);
+  console.log("ok: a second Issue seats asks before replacing the event");
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

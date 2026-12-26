@@ -29,7 +29,7 @@ try {
   expect("change stays in the pool", change?.value === String(TOP_UP - parseEther(PRICE)));
 
   const pub = publicClient(cfg);
-  const tx = await pub.getTransaction({ hash });
+  const tx = await pub.getTransaction({ hash: hash! });
   expect("public sender is the relayer, not the guest", tx.from.toLowerCase() === cfg.relayer.toLowerCase());
   expect("guest and host addresses are absent from the payment calldata",
     ![guest.address, host.address].some((a) => tx.input.toLowerCase().includes(a.slice(2).toLowerCase())));
