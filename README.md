@@ -52,6 +52,7 @@ Open the page, then: **Host** issues seats and copies an invite; **Guest** paste
 ```sh
 npm ci               # once, if you have not run setup.sh
 npm test             # ticket checks, plus every replay step on the saved testnet transactions (no network, no setup.sh needed)
+npm run build && npm run door   # the Door page against a stand-in RPC: late answers, double clicks, two tabs (headless Chrome; set CHROME outside macOS)
 npm run build && npx tsx scripts/replay-check.ts   # the published page in headless Chrome: live RPC, RPC blocked, RPC that never answers
 npm run build && npm run tab   # the practice chain: a whole round in Node, then in the page (network, headless Chrome)
 npm run e2e          # full flow on the fork: pay, verify, forgeries, double scan, same seat paid twice, cash out
@@ -114,7 +115,7 @@ Invites and the door list are private data. Never publish payment requests with 
 - A top-up is the next multiple of 0.05 tBNB above the price (0.0005 for test prices under 0.005). The demo keeps one shielded note per browser, so a second top-up does not add to the first.
 - Camera scanning has not been tried on a physical camera. The server listens on 127.0.0.1 only, so a phone cannot open the live app.
 - The demo relayer charges nothing and its fee quote is a placeholder; the host cashes out directly, not through the relayer.
-- A ticket is a bearer item. It does not prove identity; a copy works for whoever scans first, and several doors must share one used-list (this build keeps it per browser).
+- A ticket is a bearer item. It does not prove identity; a copy works for whoever scans first, and several doors must share one used-list. This build keeps it per browser, so with two door devices (or two browsers) the same ticket is admitted once on each.
 - A receipt proves the payment happened, not that the funds are still unspent.
 - The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
 - In-app keys live in `localStorage`. Test use only.

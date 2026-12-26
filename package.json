@@ -8,9 +8,11 @@
     "deploy": "tsx scripts/deploy.ts",
     "build": "vite build web",
     "typecheck": "tsc --noEmit",
+    "typecheck:ci": "tsc --noEmit -p tsconfig.ci.json",
     "test": "node --import tsx --test test/*.test.ts",
     "e2e": "tsx test/e2e.ts",
     "tab": "tsx scripts/tab-check.ts",
+    "door": "tsx scripts/door-check.ts",
     "record": "tsx scripts/record.ts"
   },
   "dependencies": {

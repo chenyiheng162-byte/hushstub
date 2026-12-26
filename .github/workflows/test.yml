@@ -1,0 +1,25 @@
+name: test
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # The page and the unit tests. stack/ and test/e2e.ts need 0xbow's contracts (scripts/setup.sh) and are not run here.
+      - run: npm run typecheck:ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run door
+        env:
+          CHROME: /usr/bin/google-chrome
