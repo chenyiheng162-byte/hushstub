@@ -453,6 +453,19 @@ async function offerTab() {
     $(tab).querySelector(".card")!.prepend(note);
   }
 }
+/** When the practice chain cannot start, the visitor still has somewhere to go. */
+function offerNextSteps(statusId: string) {
+  const status = $(statusId), row = el("span", "", "row");
+  const watch = el("button", "Watch the video");
+  watch.onclick = () => { const v = $<HTMLVideoElement>("sc-video"); v.scrollIntoView({ block: "center" }); void v.play(); };
+  const walk = el("button", "Walk through the round instead");
+  walk.onclick = () => {
+    show("replay");
+    Array.from(document.querySelectorAll<HTMLButtonElement>("#replay button")).find((b) => b.textContent === "Walk through the round")?.click();
+  };
+  row.append(watch, walk);
+  status.append(" ", row);
+}
 async function openTabChain(button: HTMLButtonElement, statusId: string) {
   const all = document.querySelectorAll<HTMLButtonElement>(".tab-offer .primary");
   await busy(statusId, button, async (say) => {
@@ -467,6 +480,7 @@ async function openTabChain(button: HTMLButtonElement, statusId: string) {
       cfg = tab.cfg;
       cfg.warm!(["deposit", "transact_1x2"], () => {}).catch(() => {}); // a head start; a failed file is asked for again when it is needed
       document.querySelectorAll(".tab-offer").forEach((n) => n.remove());
+      $("ev-static").hidden = $("g-static").hidden = true;
       for (const id of tabOff) field(id).disabled = false;
       $("ev-backup").hidden = true; // nothing here is worth keeping
       $("d-intro").hidden = true; // it describes the recorded ticket
@@ -478,6 +492,12 @@ async function openTabChain(button: HTMLButtonElement, statusId: string) {
       summarize();
       if (statusId.endsWith("host")) $("ev-status").textContent = "Ready. Issue seats to begin.";
       else { show("host"); $("ev-status").textContent = "Ready. Issue seats first, then open one as the guest."; }
+    } catch (e) {
+      console.error(e);
+      say(nodeUnreachable(e) || /no public|rpc/i.test((e as Error).message)
+        ? "The practice chain could not start: no public BSC testnet node answered, so this tab cannot copy the pool's contracts. Try again on another network, or:"
+        : "The practice chain could not start in this tab. Try again, or:");
+      offerNextSteps(statusId);
     } finally { all.forEach((b) => (b.disabled = false)); }
   });
 }
@@ -518,6 +538,7 @@ async function start() {
       : "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";
     if (sample!.payment) $<HTMLAnchorElement>("sc-link").href = `https://testnet.bscscan.com/tx/${sample!.payment}`;
     await offerTab();
+    $("ev-static").hidden = $("g-static").hidden = false; // why the buttons below are grey
     for (const id of tabOff) field(id).disabled = true;
     $("try-tab").onclick = () => { show("host"); document.querySelector<HTMLElement>("#host .tab-offer .primary")?.click(); };
     $("d-samples").replaceChildren(...Object.entries(sample!.tickets).map(([name, t]) => {
