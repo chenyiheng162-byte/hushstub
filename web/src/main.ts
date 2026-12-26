@@ -264,7 +264,29 @@ function readQr(source: CanvasImageSource, width: number, height: number): strin
   g.drawImage(source, 0, 0, canvas.width, canvas.height);
   return jsQR(g.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)?.data || undefined;
 }
+/** Which check the screen is waiting for. Anything that replaces the ticket or list moves it on, so a late answer is dropped. */
+let checking = 0;
+/**
+ * One row per admitted seat, keyed `pool:slot`. Two tabs can both read a localStorage list before either write
+ * arrives, so the claim is an IndexedDB `add`, which only one of them can win.
+ */
+function admissions<T>(job: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("hushstub-door", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("admitted");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("admitted", "readwrite");
+      const request = job(tx.objectStore("admitted"));
+      tx.oncomplete = () => { open.result.close(); resolve(request.result); };
+      tx.onabort = () => { open.result.close(); reject(tx.error); };
+    };
+  });
+}
+/** False when the seat was already claimed. A browser that refuses IndexedDB is left with the list alone. */
+const claim = (seat: string) => admissions((s) => s.add(Date.now(), seat)).then(() => true, (e: DOMException | null) => e?.name !== "ConstraintError");
 const clearVerdict = () => {
+  checking++;
   $("d-verdict").textContent = "Waiting";
   $("d-verdict").className = "verdict";
   $("d-checks").replaceChildren();
@@ -309,16 +331,20 @@ $("d-camera").onclick = async () => {
   };
   tick();
 };
-$("d-reset").onclick = () => {
+$("d-reset").onclick = async () => {
   const d = doorList();
   sampleUsed = [];
   if (d) forget(`used-${d.poolVault}`);
+  if (d && cfg && !memory) await admissions((s) => s.delete(IDBKeyRange.bound(`${d.poolVault}:`, `${d.poolVault}:\uffff`))).catch(() => {});
   clearVerdict();
 };
 
+field("d-ticket").oninput = clearVerdict;
 $("d-check").onclick = async () => {
   const box = $("d-verdict");
-  $("d-checks").replaceChildren();
+  clearVerdict();
+  const mine = checking;
+  box.textContent = "Checking…";
   try {
     const door = doorList();
     if (!door) throw new Error("No door list loaded");
@@ -327,14 +353,27 @@ $("d-check").onclick = async () => {
     if (!cfg && sample!.payment && door.chainId !== chainOf(door.poolVault)) throw new Error("Door list names the wrong chain for this pool");
     const ticket = parseTicket(field("d-ticket").value);
     const lookup: CommitmentLookup = cfg ? chainLookup(cfg) : sample!.payment ? liveLookup : async (_p, c) => BigInt(sample!.commitments?.[c.toString()] ?? 0);
-    const used = new Set<string>(cfg ? load<string[]>(`used-${door.poolVault}`) ?? [] : sampleUsed);
-    const v = await verifyTicket(ticket, door, used, await poseidon(), lookup);
+    const hash = await poseidon();
+    // Ask the chain once, then decide from the used list as it is after the answer.
+    let found = 0n;
+    const { ok } = await verifyTicket(ticket, door, new Set(), hash, async (pool, c) => (found = await lookup(pool, c)));
+    if (mine !== checking) return;
+    const list = () => cfg ? load<string[]>(`used-${door.poolVault}`) ?? [] : sampleUsed;
+    const key = usedKey(ticket), seat = `${door.poolVault}:${key}`;
+    // Only a shared, stored list needs the claim: the sample and the tab chain live in this page alone.
+    const shared = !!cfg && !memory;
+    const claimed = ok && shared && !list().includes(key) && (await claim(seat));
+    if (mine !== checking) return void (claimed && (await admissions((s) => s.delete(seat)))); // nobody was told ADMIT
+    const used = list();
+    const v = await verifyTicket(ticket, door, new Set(shared && ok && !claimed ? [...used, key] : used), hash, async () => found);
+    if (mine !== checking) return;
     box.textContent = v.ok ? "ADMIT" : "REJECT";
     box.className = `verdict ${v.ok ? "ok" : "bad"}`;
     $("d-checks").replaceChildren(...v.checks.map((c) => el("li", c.ok ? c.name : `${c.name}: ${c.detail}`, c.ok ? "ok" : "bad")));
-    if (v.ok && cfg) save(`used-${door.poolVault}`, [...used, usedKey(ticket)]);
-    else if (v.ok) sampleUsed = [...used, usedKey(ticket)];
+    if (v.ok && cfg) save(`used-${door.poolVault}`, [...used, key]);
+    else if (v.ok) sampleUsed = [...used, key];
   } catch (e) {
+    if (mine !== checking) return;
     box.textContent = "REJECT";
     box.className = "verdict bad";
     $("d-checks").replaceChildren(el("li", (e as Error).message.slice(0, 200), "bad"));

@@ -16,7 +16,7 @@
 
 | Criterion | What Hushstub does |
 |---|---|
-| Real-world usefulness (30%) | Paid meetups and workshops: a direct transfer shows the organiser the buyer's wallet and publishes the guest list and revenue. Hushstub keeps buyer, amount and organiser off the payment transaction and still gives a door check (deposits and cash-outs stay public). It covers the whole job: issue seats, sell, admit one person per seat, reconcile, cash out. |
+| Real-world usefulness (30%) | Paid meetups and workshops: a direct transfer shows the organiser the buyer's wallet and publishes the guest list and revenue. Hushstub keeps buyer, amount and organiser off the payment transaction and still gives a door check (deposits and cash-outs stay public). It covers the whole job: issue seats, sell, admit one person per seat (per door device: the used list is not shared), reconcile, cash out. |
 | Privacy Pools v2 features (25%) | Payment requests (one per seat, recipient unregistered and gasless), Keystore registration, deposit with ASP screening, private transfer through a relayer as processor, note discovery by request tag, receipt-style commitment verification, request expiry, multi-note withdrawal. |
 | User experience (20%) | A judge needs no wallet, not even to buy: **Sell yourself a ticket** starts a private copy of our testnet pool in the browser tab, where the visitor issues seats, pays with real proofs checked by the real contract code, is admitted, tries fakes and cashes out. Nothing goes to a public chain. The page also walks a real testnet round step by step, with explorer links and in-browser checks, then lets them try to cheat. The app has three tabs: Host, Guest, Door. Invite in, QR ticket out, scanned at the door from an image or camera, one-word verdict ADMIT / REJECT with each check listed. The door needs no wallet and no gas. |
 | Privacy design (15%) | Per-seat private invites, never a public fixed-price request; door list kept off chain; the pool address is taken from the host's list, never from the ticket; relayer only forwards `PoolVault.transact`; a plain list of what is still visible (README). |
@@ -24,7 +24,7 @@
 
 ## What was actually run (2026-12-23 to 24)
 
-- `npm run typecheck`, 40 tests (18 on the replay, against saved testnet transactions; 7 on the official pool, against a saved mainnet transaction) and `npm run build`: passed.
+- `npm run typecheck`, 40 tests (18 on the replay, against saved testnet transactions; 7 on the official pool, against a saved mainnet transaction) and `npm run build`: passed. (The suite has 47 tests as of 26 December.)
 - `scripts/replay-check.ts`: the built page in headless Chrome, all replay steps passed against public RPCs; with the RPCs blocked, or accepting requests and never answering, it fell back to the saved copy and marked chain reads "not checked".
 - `scripts/official-check.ts`: the "Official pool" tab in headless Chrome against BNB Chain mainnet, all 12 checks passed; with the RPCs blocked or silent it marked the 9 chain reads "not checked". Read-only.
 - `npm run tab`: the practice chain, a whole round in Node and then in headless Chrome at 390 and 1280 px: issue, top up, pay, admit, three fakes and a second scan rejected, cash out. The only calls to the public testnet were reads. With the RPCs blocked the page says so and can be tried again.
