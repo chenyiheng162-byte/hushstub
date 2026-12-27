@@ -119,6 +119,24 @@ try {
   assert.equal(await verdict(page), "ADMIT", "a double click must not turn a paid guest away");
   console.log("ok: a double click admits once");
 
+  // The practice chain's "Invent a payment" pressed while the real ticket is still being checked.
+  await reset(page);
+  await page.evaluate((t) => {
+    (document.getElementById("g-ticket") as HTMLTextAreaElement).value = t;
+    (document.getElementById("g-door") as HTMLButtonElement).click(); // hidden outside the practice chain
+  }, JSON.stringify(sample.tickets.genuine));
+  hold = true;
+  await page.click("#d-check");
+  await waiting(1);
+  await page.getByRole("button", { name: "Invent a payment" }).click();
+  await page.waitForFunction(() => (document.getElementById("d-ticket") as HTMLTextAreaElement).value.includes('"0x1234"'));
+  held.splice(0).forEach((f) => f()); // answer the first lookup only; the next one stays held
+  await waiting(1);
+  assert.equal(await verdict(page), "Checking…", "the real ticket's ADMIT must not appear beside the invented one");
+  await release();
+  await settled(page);
+  console.log("ok: an invented payment pressed during a check gets its own check");
+
   await reset(page);
   const other = await door();
   hold = true;

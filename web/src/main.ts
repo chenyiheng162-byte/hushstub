@@ -693,8 +693,8 @@ function fakes(door: DoorList) {
   const invented = el("button", "Invent a payment");
   invented.onclick = async () => {
     const t = { ...real, label: "0x1234" };
-    field("d-ticket").value = JSON.stringify({ ...t, commitment: String(commitmentOf(await poseidon(), t)) });
-    $("d-check").click();
+    // Like the other samples: a check still running for the previous ticket must not answer for this one.
+    scanned(JSON.stringify({ ...t, commitment: String(commitmentOf(await poseidon(), t)) }));
   };
   $("d-samples").replaceChildren(...Object.entries(made).map(([name, t]) => {
     const b = el("button", name);
