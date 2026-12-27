@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { chromium, type Page } from "playwright-core";
+import qrcode from "qrcode-generator";
 
 const dist = new URL("../web/dist", import.meta.url).pathname;
 const sample = JSON.parse(readFileSync(dist + "/sample.json", "utf8"));
@@ -90,6 +91,22 @@ try {
   await settled(page);
   assert.equal(await verdict(page), "ADMIT", "a dropped check must not use up the seat");
   console.log("ok: a late answer for a replaced ticket is dropped");
+
+  // A second ticket scanned (here: picked as a QR image) while the first is still being checked gets its own verdict.
+  await reset(page);
+  await page.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
+  hold = true;
+  await page.click("#d-check");
+  await waiting(1);
+  const qr = qrcode(0, "M");
+  qr.addData(JSON.stringify(sample.tickets.genuine));
+  qr.make();
+  await page.setInputFiles("#d-file", { name: "ticket.gif", mimeType: "image/gif", buffer: Buffer.from(qr.createDataURL(4, 16).split(",")[1], "base64") });
+  await page.waitForFunction(() => document.getElementById("d-verdict")!.textContent === "Waiting");
+  await release();
+  await settled(page);
+  assert.equal(await verdict(page), "ADMIT", "the scanned ticket is checked once the earlier lookup is done");
+  console.log("ok: a scan during a check is not left Waiting");
 
   await reset(page);
   hold = true;
@@ -275,6 +292,36 @@ try {
   await host.waitForFunction(() => document.querySelector("#g-status")?.textContent?.includes("did reach the pool"));
   assert.equal(await host.getAttribute("#g-invite", "readonly"), null);
   console.log("ok: the invite cannot change under a payment");
+
+  // While one tab is in a money step, another tab of this browser starts none.
+  const second = await seeded.newPage();
+  second.on("pageerror", (e) => errors.push(e.message));
+  await second.goto(url);
+  await second.waitForSelector("body[data-ready]");
+  await second.click('nav button[data-tab="guest"]');
+  await host.evaluate(([pool, slot, ticket]) => {
+    localStorage.removeItem(`hushstub:bought-${pool}`);
+    localStorage.setItem(`hushstub:pending-${pool}-${slot}`, JSON.stringify({ ticket }));
+  }, [pool, String(sample.door.seats[0].noteAddressHash), sample.tickets.genuine] as const);
+  const code0 = Buffer.from(JSON.stringify(invites[0])).toString("base64");
+  await host.fill("#g-invite", "");
+  await host.fill("#g-invite", code0);
+  await second.fill("#g-invite", code0);
+  hold = true;
+  await host.click("#g-pay");
+  await waiting(1);
+  for (const button of ["#g-pay", "#g-topup"]) {
+    await second.evaluate((b) => { const el = document.querySelector<HTMLButtonElement>(b)!; el.disabled = false; el.click(); }, button);
+    await second.waitForFunction(() => /Another tab|^Failed|already/.test(document.querySelector("#g-status")?.textContent ?? ""), undefined, { timeout: 30_000 });
+    assert.match((await second.textContent("#g-status"))!, /Another tab of this browser/, button);
+    await second.evaluate(() => { document.getElementById("g-status")!.textContent = ""; });
+  }
+  await release();
+  await host.waitForFunction(() => document.querySelector("#g-status")?.textContent?.includes("did reach the pool"));
+  await second.click("#g-pay");
+  await second.waitForFunction(() => document.querySelector("#g-status")?.textContent?.includes("already paid"));
+  await second.close();
+  console.log("ok: two tabs do not run the guest's money steps at once");
 
   // The status and public view belong to the invite that was there.
   await host.evaluate(() => { document.getElementById("g-public")!.textContent = "about the last ticket"; });

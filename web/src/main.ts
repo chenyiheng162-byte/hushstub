@@ -59,6 +59,16 @@ async function busy(statusId: string, button: HTMLElement, job: (say: (s: string
   if (!ran) say("One thing at a time: wait for the current step to finish.");
 }
 
+/**
+ * The guest's money steps, one at a time across every tab of this browser: two tabs would otherwise both
+ * deposit, and the second record would replace the first. The tab chain belongs to this page alone.
+ */
+async function acrossTabs(say: (s: string) => void, job: () => Promise<void>) {
+  if (memory || !navigator.locks) return job();
+  await navigator.locks.request(`hushstub-guest-${cfg!.poolAddress}`, { ifAvailable: true }, async (lock) =>
+    lock ? job() : say("Another tab of this browser is topping up or paying. Nothing was sent from here: wait for it to finish, then try again."));
+}
+
 // ---- tabs
 const show = (tab: string) => {
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === tab));
@@ -305,7 +315,7 @@ function summarize() {
 }
 // A new code starts clean: "Paid" or an error about the last one would read as being about this one.
 field("g-invite").oninput = () => { $("g-status").textContent = ""; $("g-public").textContent = ""; summarize(); };
-$("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
+$("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, (say) => acrossTabs(say, async () => {
   const finish = async (amount: bigint, earlier?: Deposit) => {
     const note = await topUp(cfg!, await session("guest"), amount, say, (d) => save(depositKey(), d), earlier);
     save(noteKey(), { commitment: note.commitment, value: note.value });
@@ -328,7 +338,7 @@ $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (s
   if (balance > 0n && !confirm(`You already have ${formatEther(balance)} tBNB shielded, less than this seat. Topping up again replaces that note in this page's records: the first deposit could no longer be spent from this page. Top up anyway?`))
     return say("Kept your existing shielded balance. Nothing was deposited.");
   await finish(topUpAmount(price));
-}, "guest").then(summarize);
+}), "guest").then(summarize);
 function clearTicket() {
   resetCopy($("g-copy"));
   field("g-ticket").value = "";
@@ -345,7 +355,7 @@ function showTicket(t: Ticket) {
   qr.make();
   $("g-qr").innerHTML = qr.createSvgTag({ scalable: true });
 }
-$("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say) => {
+$("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, (say) => acrossTabs(say, async () => {
   const invite = readInvite();
   const slot = String(invite.request.noteAddressHashes[0]), pendingKey = `pending-${cfg!.poolAddress}-${slot}`;
   const settle = (ticket: Ticket, change?: Balance) => {
@@ -382,7 +392,7 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
   settle(res.ticket, res.change);
   say(memory ? "Paid privately. This ticket is your receipt: take it to the door." : "Paid privately. This ticket is your receipt.");
   $("g-door").hidden = !memory;
-}, "guest").then(summarize);
+}), "guest").then(summarize);
 $("g-door").onclick = () => {
   field("d-ticket").value = field("g-ticket").value;
   clearVerdict();
@@ -461,13 +471,21 @@ function admissions<T>(job: (store: IDBObjectStore) => IDBRequest<T>): Promise<T
 }
 /** False when the seat was already claimed. A browser that refuses IndexedDB is left with the list alone. */
 const claim = (seat: string) => admissions((s) => s.add(Date.now(), seat)).then(() => true, (e: DOMException | null) => e?.name !== "ConstraintError");
+/** A ticket scanned while another was being checked: it is checked as soon as that one is done. */
+let rescan = false;
 const clearVerdict = () => {
   checking++;
+  rescan = false;
   $("d-verdict").textContent = "Waiting";
   $("d-verdict").className = "verdict";
   $("d-checks").replaceChildren();
 };
-const scanned = (text: string) => { field("d-ticket").value = text; clearVerdict(); $("d-check").click(); };
+const scanned = (text: string) => {
+  field("d-ticket").value = text;
+  clearVerdict();
+  if (field("d-check").disabled) rescan = true; // a click on a disabled button does nothing
+  else $("d-check").click();
+};
 field("d-file").onchange = async () => {
   const file = field("d-file").files?.[0];
   if (!file) return;
@@ -579,6 +597,7 @@ $("d-check").onclick = async () => {
   } finally {
     button.disabled = false;
     button.textContent = "Check ticket";
+    if (rescan) button.click();
   }
 };
 
