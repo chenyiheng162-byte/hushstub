@@ -6,7 +6,7 @@ import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Deposit, type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { atLeast, cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
@@ -120,10 +120,9 @@ async function refreshPayments(door: DoorList) {
   const account = await host.session.exportAccount();
   const ev = currentEvent(door);
   if (!ev) return;
-  ev.paid = Object.fromEntries(paymentsBySeat(ev.door, account.notes));
-  // A note the SDK has not marked spent yet must not un-cash a seat this page already withdrew.
-  const seen = cashedBySeat(ev.door, account.notes);
-  ev.cashed = Object.fromEntries(ev.door.seats.map((s) => [s.seat, Math.max(ev.cashed?.[s.seat] ?? 0, seen.get(s.seat) ?? 0)]));
+  ev.paid = atLeast(ev.paid, paymentsBySeat(ev.door, account.notes));
+  // This also keeps a note the SDK has not marked spent yet from un-cashing a seat this page already withdrew.
+  ev.cashed = atLeast(ev.cashed, cashedBySeat(ev.door, account.notes));
   save(eventKey(), ev);
   return ev;
 }

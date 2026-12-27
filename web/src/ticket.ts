@@ -152,6 +152,14 @@ export function cashedBySeat(door: DoorList, notes: { noteAddressHash: string | 
   return paymentsBySeat(door, gone);
 }
 
+/**
+ * A scan that started earlier can finish after a newer one, from another tab. Payments and cash-outs only ever
+ * add up, so what was already seen is never taken back.
+ */
+export function atLeast(before: Record<number, number> | undefined, seen: Map<number, number>): Record<number, number> {
+  return Object.fromEntries([...seen].map(([seat, n]) => [seat, Math.max(before?.[seat] ?? 0, n)]));
+}
+
 /** The host's one-line account of a seat: paid, cashed out, or partly both. */
 export function seatState(paid: number, cashed: number): string {
   if (!paid) return "";

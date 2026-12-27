@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import jsQR from "jsqr";
 import qrcode from "qrcode-generator";
 import { poseidon } from "../web/src/pool.ts";
-import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, isInvite, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
+import { atLeast, cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, isInvite, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type DoorList, type Ticket } from "../web/src/ticket.ts";
 
 const h = await poseidon();
 const token = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as const;
@@ -58,6 +58,11 @@ test("counts payments per seat, ignoring other amounts", () => {
   const paid = paymentsBySeat(door, [{ noteAddressHash: "11", value: "100" }, { noteAddressHash: "11", value: 100n },
     { noteAddressHash: "22", value: "99" }]);
   assert.deepEqual([...paid], [[1, 2], [2, 0]]);
+});
+test("a scan that finishes late does not take back a payment already seen", () => {
+  const newer = atLeast({ 1: 0, 2: 0 }, paymentsBySeat(door, [{ noteAddressHash: "11", value: "100" }]));
+  assert.deepEqual(atLeast(newer, paymentsBySeat(door, [])), { 1: 1, 2: 0 });
+  assert.deepEqual(atLeast(undefined, paymentsBySeat(door, [{ noteAddressHash: "22", value: "100" }])), { 1: 0, 2: 1 });
 });
 test("top-up is always above the price", () => {
   const e16 = 10n ** 16n;
