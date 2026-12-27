@@ -132,6 +132,12 @@ try {
   assert.equal(await asked, "a ticket", "the text is offered for copying by hand");
   await page.waitForFunction(() => document.getElementById("g-copy")!.textContent === "Copy failed");
   console.log("ok: a refused copy is not called Copied");
+  await page.waitForFunction(() => document.getElementById("g-copy")!.textContent === "Copy ticket", undefined, { timeout: 10_000 });
+  await page.evaluate(() => { (document.getElementById("g-ticket") as HTMLTextAreaElement).value = ""; });
+  await page.click("#g-copy");
+  assert.match((await page.textContent("#g-status"))!, /No ticket to copy/);
+  assert.equal(await page.textContent("#g-copy"), "Copy ticket", "an empty box is not Copied");
+  console.log("ok: the copy word does not outlive the copy, and nothing is not copied");
 
   await page.click('nav button[data-tab="host"]');
   await page.evaluate(([door]) => localStorage.setItem(`hushstub:event-${door.poolVault}`, JSON.stringify({ door, invites: [], paid: {} })), [sample.door]);
@@ -265,7 +271,47 @@ try {
   await host.waitForFunction(() => document.querySelector("#g-status")?.textContent?.includes("did reach the pool"));
   assert.equal(await host.getAttribute("#g-invite", "readonly"), null);
   console.log("ok: the invite cannot change under a payment");
+
+  // The status and public view belong to the invite that was there.
+  await host.evaluate(() => { document.getElementById("g-public")!.textContent = "about the last ticket"; });
+  await host.fill("#g-invite", Buffer.from(JSON.stringify(invites[1])).toString("base64"));
+  assert.equal(await host.textContent("#g-status"), "");
+  assert.equal(await host.textContent("#g-public"), "");
+  console.log("ok: another invite starts with a clean status");
+
+  // Another tab pays this seat after this page enabled Pay: pressing it shows that ticket and sends nothing.
+  await host.evaluate(([pool]) => localStorage.setItem(`hushstub:balance-${pool}`, JSON.stringify({ commitment: "1", value: "50000000000000000" })), [pool]);
+  await host.fill("#g-invite", "");
+  await host.fill("#g-invite", Buffer.from(JSON.stringify(invites[1])).toString("base64"));
+  assert.equal(await host.isDisabled("#g-pay"), false);
+  await host.evaluate(([pool, slot, ticket]) => {
+    const key = `hushstub:bought-${pool}`;
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), [slot]: ticket }));
+  }, [pool, String(sample.door.seats[1].noteAddressHash), sample.tickets.genuine] as const);
+  await host.click("#g-pay");
+  await host.waitForFunction(() => /already paid|^Failed/.test(document.querySelector("#g-status")?.textContent ?? ""), undefined, { timeout: 30_000 });
+  assert.match((await host.textContent("#g-status"))!, /already paid from this browser, so nothing was sent again/);
+  assert.notEqual(await host.inputValue("#g-ticket"), "");
+  console.log("ok: a seat paid in another tab is not paid twice");
   await seeded.close();
+
+  // "Issue again" on a list drawn before another tab replaced the event must not write the old event back.
+  const stale = await ctx.newPage();
+  stale.on("pageerror", (e) => errors.push(e.message));
+  await stale.goto(url);
+  const expired = { ...sample.door, seats: sample.door.seats.map((s: any) => ({ ...s, expiresAt: "1" })) };
+  const key = `hushstub:event-${pool}`;
+  await stale.evaluate(([k, door, invites]) => localStorage.setItem(k as string, JSON.stringify({ door, invites, paid: {} })), [key, expired, invites] as const);
+  await stale.reload();
+  await stale.waitForSelector("body[data-ready]");
+  const newer = { door: { ...sample.door, event: "Newer", seats: [{ seat: 1, noteAddressHash: "7" }] }, invites: [invites[0]], paid: {} };
+  await stale.evaluate(([k, v]) => localStorage.setItem(k as string, JSON.stringify(v)), [key, newer] as const);
+  await stale.click("#ev-list button");
+  await stale.waitForFunction(() => /changed since|^Failed/.test(document.querySelector("#ev-status")?.textContent ?? ""), undefined, { timeout: 30_000 });
+  assert.match((await stale.textContent("#ev-status"))!, /changed since/);
+  assert.deepEqual(await stale.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key), newer);
+  await stale.close();
+  console.log("ok: a stale seat list cannot restore a replaced event");
 
   // The static page: grey buttons explained, chain reads and the practice chain fail in words
   // with a next step, when no public node answers.
