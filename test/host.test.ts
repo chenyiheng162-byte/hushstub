@@ -116,3 +116,31 @@ test("opening a guest ticket with a damaged door list shows the correction hint"
   assert.equal(field("d-ticket").value, field("g-ticket").value);
   assert.equal(field("d-samples").children.length, 0);
 });
+
+test("copy feedback starts after permission and ignores an older completion", async () => {
+  const button = field("g-copy");
+  button.textContent = "Copy ticket";
+  const pending: ((ok: boolean) => void)[] = [];
+  const timers: (() => void)[] = [];
+  Object.assign(globalThis, { window: {
+    setTimeout: (fn: () => void) => timers.push(fn),
+    prompt: () => assert.fail("an old copy must not prompt for an earlier ticket"),
+  } });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+    writeText: () => new Promise<void>((resolve, reject) => pending.push((ok) => ok ? resolve() : reject())),
+  } });
+  field("g-ticket").value = "one";
+  button.click();
+  field("g-ticket").value = "two";
+  button.click();
+  assert.equal(timers.length, 0);
+  pending[1](true);
+  await Promise.resolve();
+  assert.equal(button.textContent, "Copied");
+  pending[0](false);
+  await Promise.resolve();
+  assert.equal(button.textContent, "Copied");
+  assert.equal(timers.length, 1);
+  timers[0]();
+  assert.equal(button.textContent, "Copy ticket");
+});

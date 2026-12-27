@@ -79,21 +79,29 @@ function currentEvent(door: DoorList) {
 }
 const eventChanged = "The event changed in another tab. Check the current seat list.";
 /** Only say Copied when the clipboard really took it; otherwise the guest leaves without the code. */
-const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
-async function copyText(button: HTMLElement, text: string) {
-  // The word is about one copy: leave it up and it reads as true of the next ticket or door list.
+const labels = new WeakMap<HTMLElement, { text: string; timer?: number }>();
+function resetCopy(button: HTMLElement) {
   const old = labels.get(button);
-  if (old) clearTimeout(old.timer);
-  const label = old?.text ?? button.textContent!;
-  labels.set(button, { text: label, timer: window.setTimeout(() => { button.textContent = label; labels.delete(button); }, 3000) });
+  if (!old) return;
+  if (old.timer !== undefined) clearTimeout(old.timer);
+  button.textContent = old.text;
+  labels.delete(button);
+}
+async function copyText(button: HTMLElement, text: string) {
+  resetCopy(button);
+  const copy = { text: button.textContent!, timer: undefined as number | undefined };
+  labels.set(button, copy);
   try {
     await navigator.clipboard.writeText(text);
+    if (labels.get(button) !== copy) return;
     button.textContent = "Copied";
   } catch {
-    // No clipboard (plain http on a LAN) or it was refused: show the text so it can still be copied by hand.
+    if (labels.get(button) !== copy) return;
     button.textContent = "Copy failed";
     window.prompt("Copying failed. Select and copy this:", text);
   }
+  // A permission prompt can last longer than the feedback itself.
+  copy.timer = window.setTimeout(() => resetCopy(button), 3000);
 }
 const when = (ms: string) => new Date(Number(BigInt(ms))).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 async function refreshPayments(door: DoorList) {
@@ -322,6 +330,7 @@ $("g-topup").onclick = (e) => busy("g-status", e.target as HTMLElement, async (s
   await finish(topUpAmount(price));
 }, "guest").then(summarize);
 function clearTicket() {
+  resetCopy($("g-copy"));
   field("g-ticket").value = "";
   $("g-qr").replaceChildren();
   $("g-public").textContent = "";
@@ -329,6 +338,7 @@ function clearTicket() {
 }
 function showTicket(t: Ticket) {
   const text = JSON.stringify(t);
+  if (field("g-ticket").value !== text) resetCopy($("g-copy"));
   field("g-ticket").value = text;
   const qr = qrcode(0, "M");
   qr.addData(text);
