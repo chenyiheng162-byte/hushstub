@@ -168,11 +168,15 @@ try {
 
   // A door list with the wrong shape is refused in words.
   await page.fill("#d-list", "{}");
+  await page.click('nav button[data-tab="host"]');
+  await page.click('nav button[data-tab="door"]');
   assert.match((await page.textContent("#d-event"))!, /not a door list/);
   await page.click("#d-check");
   await settled(page);
   assert.equal(await verdict(page), "REJECT");
   assert.doesNotMatch((await page.textContent("#d-checks"))!, /Cannot read properties/);
+  await page.fill("#d-list", JSON.stringify({ ...sample.door, event: "W".repeat(60) }));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "long event name at 375px");
   await page.fill("#d-list", JSON.stringify(sample.door));
   console.log("ok: a malformed door list gets a human reason");
 

@@ -38,6 +38,8 @@ Object.assign(PoolSessionBuilder, { fromConfig: () => ({ withRpcInteractor: () =
 class Element {
   dataset: Record<string, string> = {};
   value = "";
+  readOnly = false;
+  disabled = false;
   textContent = "";
   children: Element[] = [];
   onclick!: (e: { target: Element }) => Promise<void>;
@@ -82,4 +84,35 @@ test("Check payments and Cash out still update an unchanged event", async () => 
   assert.deepEqual(JSON.parse(store.get(key)!).paid, { 1: 1 });
   await field("ev-cash").click();
   assert.deepEqual(JSON.parse(store.get(key)!).cashed, { 1: 1 });
+});
+
+test("an expired invite that turns out to be paid needs no new door list", async () => {
+  store.set(key, initial);
+  during = "issue-setup";
+  await field("ev-refresh").click();
+  during = "";
+  issued = 0;
+  await field("ev-list").children[0].children[1].click();
+  assert.equal(issued, 0);
+  assert.match(field("ev-status").textContent, /paid/i);
+  assert.doesNotMatch(field("ev-status").textContent, /new door list/i);
+});
+
+test("a transaction lookup keeps the invite fixed until the read ends", async () => {
+  field("g-ticket").value = "{}";
+  const read = field("g-chain").click();
+  assert.equal(field("g-invite").readOnly, true);
+  assert.equal(field("g-copy").disabled, true);
+  await read;
+  assert.equal(field("g-invite").readOnly, false);
+  assert.equal(field("g-copy").disabled, false);
+});
+
+test("opening a guest ticket with a damaged door list shows the correction hint", () => {
+  field("d-list").value = "{}";
+  field("g-ticket").value = JSON.stringify({ seat: 1, value: "10" });
+  field("g-door").click();
+  assert.match(field("d-event").textContent, /not a door list/);
+  assert.equal(field("d-ticket").value, field("g-ticket").value);
+  assert.equal(field("d-samples").children.length, 0);
 });

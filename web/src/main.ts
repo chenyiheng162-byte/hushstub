@@ -64,8 +64,8 @@ const show = (tab: string) => {
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === tab));
   document.querySelectorAll<HTMLElement>("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   $("banner").hidden = tab === "official"; // it describes our own testnet pool
-  if (tab === "door") describeDoor();
-  else stopCamera();
+  if (tab === "door") return describeDoor();
+  stopCamera();
 };
 document.querySelectorAll<HTMLElement>("nav button").forEach((b) => (b.onclick = () => show(b.dataset.tab!)));
 
@@ -131,15 +131,14 @@ function renderEvent() {
         say("Checking that the old invite was not paid");
         const checked = await refreshPayments(ev.door);
         if (!checked) { renderEvent(); return say(eventChanged); }
-        if (!checked.paid[inv.seat]) {
-          const next = await issueSeat(cfg!, await session("host"), ev.door, inv.seat);
-          const current = currentEvent(ev.door);
-          if (!current) { renderEvent(); return say(eventChanged); }
-          if (current.paid[inv.seat]) { renderEvent(); return say("This seat was paid. Its invite was kept."); }
-          current.door.seats[i] = next.slot;
-          current.invites[i] = next.invite;
-          save(eventKey(), current);
-        }
+        if (checked.paid[inv.seat]) { renderEvent(); return say("This seat was paid. Its invite was kept."); }
+        const next = await issueSeat(cfg!, await session("host"), ev.door, inv.seat);
+        const current = currentEvent(ev.door);
+        if (!current) { renderEvent(); return say(eventChanged); }
+        if (current.paid[inv.seat]) { renderEvent(); return say("This seat was paid. Its invite was kept."); }
+        current.door.seats[i] = next.slot;
+        current.invites[i] = next.invite;
+        save(eventKey(), current);
         renderEvent();
         say(`Seat ${inv.seat} updated. Door devices need the new door list.`);
       }, "host");
@@ -374,7 +373,13 @@ $("g-pay").onclick = (e) => busy("g-status", e.target as HTMLElement, async (say
   say(memory ? "Paid privately. This ticket is your receipt: take it to the door." : "Paid privately. This ticket is your receipt.");
   $("g-door").hidden = !memory;
 }, "guest").then(summarize);
-$("g-door").onclick = () => { field("d-ticket").value = field("g-ticket").value; clearVerdict(); fakes(); show("door"); };
+$("g-door").onclick = () => {
+  field("d-ticket").value = field("g-ticket").value;
+  clearVerdict();
+  const door = show("door");
+  if (door) fakes(door);
+  else $("d-samples").replaceChildren();
+};
 $("g-copy").onclick = (e) => {
   const text = field("g-ticket").value;
   if (!text) return void ($("g-status").textContent = "No ticket to copy yet: pay for a seat first.");
@@ -396,7 +401,7 @@ $("g-chain").onclick = (e) => busy("g-public", e.target as HTMLElement, async (s
     ...(load(eventKey()) ? [search("host's wallet address", (await session("host")).address.slice(2))] : []),
     search("ticket price", word(ticket.value)), search("ticket's seat slot", word(ticket.noteAddressHash)), search("ticket's label", word(ticket.label)),
     "", `calldata ${tx.input.slice(0, 400)}…`].join("\n");
-});
+}, "guest");
 
 // ---- door
 function doorList(): DoorList | undefined {
@@ -405,12 +410,15 @@ function doorList(): DoorList | undefined {
   return cfg ? load<Event_>(eventKey())?.door : sample?.door;
 }
 function describeDoor() {
-  const d = doorList();
+  let d: DoorList | undefined;
+  try { d = doorList(); }
+  catch (e) { $("d-event").textContent = (e as Error).message.slice(0, 200); return; }
   $("d-event").textContent = d ? `${d.event}: ${plural(d.seats.length, "seat")} at ${formatEther(BigInt(d.price))} ${d.chainId === 56 ? "BNB, real money on the official pool" : "tBNB"}` : "No door list yet. Issue seats on the Host tab.";
+  return d;
 }
 field("d-list").oninput = () => {
   clearVerdict();
-  try { describeDoor(); } catch (e) { $("d-event").textContent = (e as Error).message.slice(0, 200); }
+  describeDoor();
 };
 /** Reads a QR code from anything drawable: a saved image or a camera frame. */
 function readQr(source: CanvasImageSource, width: number, height: number): string | undefined {
@@ -650,8 +658,8 @@ async function openTabChain(button: HTMLButtonElement, statusId: string) {
   });
 }
 /** In the tab chain the fakes are made from the ticket the visitor just bought. */
-function fakes() {
-  const real = JSON.parse(field("g-ticket").value) as Ticket, seats = doorList()!.seats, other = seats.find((s) => s.seat !== real.seat);
+function fakes(door: DoorList) {
+  const real = JSON.parse(field("g-ticket").value) as Ticket, other = door.seats.find((s) => s.seat !== real.seat);
   const made: Record<string, Ticket> = { "Your ticket": real, "Edit the amount": { ...real, value: String(BigInt(real.value) + 1n) },
     ...(other ? { [`Move it to seat ${other.seat}`]: { ...real, seat: other.seat, noteAddressHash: other.noteAddressHash } } : {}) };
   const invented = el("button", "Invent a payment");
