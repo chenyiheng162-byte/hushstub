@@ -72,6 +72,12 @@ document.querySelectorAll<HTMLElement>("nav button").forEach((b) => (b.onclick =
 // ---- host
 interface Event_ { door: DoorList; invites: Invite[]; paid: Record<number, number>; cashed?: Record<number, number> }
 const eventKey = () => `event-${cfg!.poolAddress}`;
+// Re-read after each pool operation. Even a same-name event or a reissued seat has a different door list.
+function currentEvent(door: DoorList) {
+  const ev = load<Event_>(eventKey());
+  return ev && JSON.stringify(ev.door) === JSON.stringify(door) ? ev : undefined;
+}
+const eventChanged = "The event changed in another tab. Check the current seat list.";
 /** Only say Copied when the clipboard really took it; otherwise the guest leaves without the code. */
 const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
 async function copyText(button: HTMLElement, text: string) {
@@ -90,19 +96,22 @@ async function copyText(button: HTMLElement, text: string) {
   }
 }
 const when = (ms: string) => new Date(Number(BigInt(ms))).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-async function refreshPayments(ev: Event_) {
+async function refreshPayments(door: DoorList) {
   const host = await session("host");
   await host.session.discoverNotes({ fromBlock: host.fromBlock });
   const account = await host.session.exportAccount();
+  const ev = currentEvent(door);
+  if (!ev) return;
   ev.paid = Object.fromEntries(paymentsBySeat(ev.door, account.notes));
   // A note the SDK has not marked spent yet must not un-cash a seat this page already withdrew.
   const seen = cashedBySeat(ev.door, account.notes);
   ev.cashed = Object.fromEntries(ev.door.seats.map((s) => [s.seat, Math.max(ev.cashed?.[s.seat] ?? 0, seen.get(s.seat) ?? 0)]));
   save(eventKey(), ev);
+  return ev;
 }
 function renderEvent() {
   const ev = cfg && load<Event_>(eventKey());
-  if (!ev) return;
+  if (!ev) return $("ev-list").replaceChildren();
   $("ev-list").replaceChildren(...ev.invites.map((inv, i) => {
     const li = el("li");
     const slot = ev.door.seats[i];
@@ -120,12 +129,16 @@ function renderEvent() {
           return say("The event changed since this list was drawn. The list is up to date now; nothing was issued.");
         }
         say("Checking that the old invite was not paid");
-        await refreshPayments(ev);
-        if (!ev.paid[inv.seat]) {
+        const checked = await refreshPayments(ev.door);
+        if (!checked) { renderEvent(); return say(eventChanged); }
+        if (!checked.paid[inv.seat]) {
           const next = await issueSeat(cfg!, await session("host"), ev.door, inv.seat);
-          ev.door.seats[i] = next.slot;
-          ev.invites[i] = next.invite;
-          save(eventKey(), ev);
+          const current = currentEvent(ev.door);
+          if (!current) { renderEvent(); return say(eventChanged); }
+          if (current.paid[inv.seat]) { renderEvent(); return say("This seat was paid. Its invite was kept."); }
+          current.door.seats[i] = next.slot;
+          current.invites[i] = next.invite;
+          save(eventKey(), current);
         }
         renderEvent();
         say(`Seat ${inv.seat} updated. Door devices need the new door list.`);
@@ -169,11 +182,12 @@ $("ev-create").onclick = (e) => busy("ev-status", e.target as HTMLElement, async
   if (memory) $("ev-list").scrollIntoView({ block: "center", behavior: "smooth" });
 }, "host");
 $("ev-refresh").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
-  const ev = load<Event_>(eventKey());
-  if (!ev) throw new Error("Issue seats first");
+  const door = load<Event_>(eventKey())?.door;
+  if (!door) throw new Error("Issue seats first");
   say("Scanning the pool for notes addressed to your seats");
-  await refreshPayments(ev);
+  const ev = await refreshPayments(door);
   renderEvent();
+  if (!ev) return say(eventChanged);
   const paid = ev.door.seats.filter((s) => ev.paid[s.seat]).length;
   const cashed = ev.door.seats.filter((s) => (ev.cashed?.[s.seat] ?? 0) >= (ev.paid[s.seat] ?? 0) && ev.paid[s.seat]).length;
   say(`${paid} of ${plural(ev.door.seats.length, "seat")} paid${cashed ? `, ${cashed} cashed out` : ""}`);
@@ -182,10 +196,14 @@ $("ev-cash").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (
   const ev = load<Event_>(eventKey());
   if (!ev) throw new Error("Issue seats first");
   const { value, count, left, seats } = await cashOut(cfg!, await session("host"), ev.door, say);
-  ev.cashed = { ...ev.cashed };
-  for (const seat of seats) ev.cashed[seat] = (ev.cashed[seat] ?? 0) + 1;
-  save(eventKey(), ev);
+  const current = currentEvent(ev.door);
+  if (current) {
+    current.cashed ??= {};
+    for (const seat of seats) current.cashed[seat] = (current.cashed[seat] ?? 0) + 1;
+    save(eventKey(), current);
+  }
   renderEvent();
+  if (!current) return say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) for the previous event. This step is public. ${eventChanged}`);
   say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) to the host wallet. This step is public.${left ? ` ${left} more paid ticket(s) are still in the pool: press Cash out tickets again.` : ""}`);
 }, "host");
 $("ev-door").onclick = (e) => {
