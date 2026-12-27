@@ -6,7 +6,7 @@ import qrcode from "qrcode-generator";
 import { formatEther } from "viem";
 import { cashOut, chainLookup, createEvent, issueSeat, newIdentity, openSession, payInvite, poseidon, publicClient, topUp,
   type Deposit, type Identity, type Invite, type Session, type StackConfig } from "./pool.ts";
-import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, paymentsBySeat, plural, seatCount, seatState, topUpAmount, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
+import { cashedBySeat, commitmentOf, inviteProblem, isExpired, nodeUnreachable, oneAtATime, parseDoorList, parseTicket, paymentsBySeat, plural, seatCount, seatState, topUpAmount, mergeEvent, usedKey, verifyTicket, type CommitmentLookup, type DoorList, type Ticket } from "./ticket.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const field = (id: string) => $<HTMLInputElement>(id);
@@ -98,7 +98,18 @@ async function refreshPayments(ev: Event_) {
   // A note the SDK has not marked spent yet must not un-cash a seat this page already withdrew.
   const seen = cashedBySeat(ev.door, account.notes);
   ev.cashed = Object.fromEntries(ev.door.seats.map((s) => [s.seat, Math.max(ev.cashed?.[s.seat] ?? 0, seen.get(s.seat) ?? 0)]));
-  save(eventKey(), ev);
+  if (!keepEvent(ev)) {
+    renderEvent();
+    throw new Error("The event was changed in another tab while this was checking. Nothing was written; press again.");
+  }
+}
+/** Saves what was learnt about `ev`, unless it is no longer the event in storage. */
+function keepEvent(ev: Event_) {
+  const merged = mergeEvent(load<Event_>(eventKey()), ev);
+  if (!merged) return false;
+  save(eventKey(), merged);
+  Object.assign(ev, merged);
+  return true;
 }
 function renderEvent() {
   const ev = cfg && load<Event_>(eventKey());
@@ -123,6 +134,10 @@ function renderEvent() {
         await refreshPayments(ev);
         if (!ev.paid[inv.seat]) {
           const next = await issueSeat(cfg!, await session("host"), ev.door, inv.seat);
+          if (!keepEvent(ev)) {
+            renderEvent();
+            return say("The event was changed in another tab while this was issuing. The new invite was not kept.");
+          }
           ev.door.seats[i] = next.slot;
           ev.invites[i] = next.invite;
           save(eventKey(), ev);
@@ -184,7 +199,7 @@ $("ev-cash").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (
   const { value, count, left, seats } = await cashOut(cfg!, await session("host"), ev.door, say);
   ev.cashed = { ...ev.cashed };
   for (const seat of seats) ev.cashed[seat] = (ev.cashed[seat] ?? 0) + 1;
-  save(eventKey(), ev);
+  keepEvent(ev); // if another tab replaced the event meanwhile, the money still moved: report it, write nothing
   renderEvent();
   say(`Withdrew ${formatEther(value)} tBNB from ${count} ticket(s) to the host wallet. This step is public.${left ? ` ${left} more paid ticket(s) are still in the pool: press Cash out tickets again.` : ""}`);
 }, "host");

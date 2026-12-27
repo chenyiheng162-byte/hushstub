@@ -184,3 +184,15 @@ export function oneAtATime() {
 
 export const COMMITMENTS_ABI = [{ name: "commitments", type: "function", stateMutability: "view",
   inputs: [{ type: "uint256" }], outputs: [{ type: "uint256" }] }] as const;
+
+export interface EventRecord { door: DoorList; paid: Record<number, number>; cashed?: Record<number, number> }
+
+/** What a slow scan or withdrawal learnt, merged into the event stored now. Another tab may have replaced
+ *  the event or a seat in the meantime: then this is undefined and the old one must not be written back. */
+export function mergeEvent<E extends EventRecord>(stored: E | undefined, learnt: E): E | undefined {
+  if (!stored || JSON.stringify(stored.door) !== JSON.stringify(learnt.door)) return undefined;
+  // Both counts only grow, so the larger one is the newer one.
+  const most = (a: Record<number, number> = {}, b: Record<number, number> = {}) =>
+    Object.fromEntries(stored.door.seats.map((s) => [s.seat, Math.max(a[s.seat] ?? 0, b[s.seat] ?? 0)]));
+  return { ...stored, paid: most(stored.paid, learnt.paid), cashed: most(stored.cashed, learnt.cashed) };
+}
