@@ -42,6 +42,14 @@ test("rejects a consistent fake that was never paid", async () => {
 test("rejects the second scan", async () => {
   assert.match((await run(good, new Set([usedKey(good)]))).reason, /already used|scanned before/i);
 });
+test("rejects a real payment made in another token", async () => {
+  // Same seat slot and amount, a consistent hash and on chain: only the token tells it apart.
+  const other = { ...base, tokenId: "0x2222222222222222222222222222222222222222" as const };
+  const t: Ticket = { ...other, commitment: String(commitmentOf(h, other)) };
+  const v = await verifyTicket(t, door, new Set(), h, async () => 1n);
+  assert.equal(v.ok, false);
+  assert.match(v.reason, /token does not match/);
+});
 test("parseTicket refuses junk", () => {
   assert.throws(() => parseTicket("{}"));
   assert.throws(() => parseTicket(JSON.stringify({ ...good, value: "<img>" })));
