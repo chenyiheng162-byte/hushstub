@@ -117,7 +117,7 @@ Invites and the door list are private data. Never publish payment requests with 
 - The demo relayer charges nothing and its fee quote is a placeholder; the host cashes out directly, not through the relayer.
 - A ticket is a bearer item. It does not prove identity; a copy works for whoever scans first, and several doors must share one used-list. This build keeps it per browser, so with two door devices (or two browsers) the same ticket is admitted once on each.
 - A receipt proves the payment happened, not that the funds are still unspent.
-- The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive).
+- The host's browser storage holds the secrets needed to spend received notes. Use "Download backup" (the file is sensitive). There is no restore button: to use a backup, each entry of the file has to be written back into `localStorage` by hand, on the same web address.
 - In-app keys live in `localStorage`. Test use only.
 - The local stack downloads circuit files from 0xbow's repository on first use, caches them in `stack/.run/`, and serves them to the SDK, which checks them against its pinned hashes.
 - A static deployment of `web/dist` cannot create or pay anything on a public chain. It has the practice chain and the replay described above, and until the practice chain is started its door checks the ticket bought in it (the one in the video) through public RPCs. The ticket and door list there are published test data.
