@@ -716,7 +716,11 @@ async function start() {
     summarize();
     show("host");
   } catch {
-    sample = await (await fetch("./sample.json")).json();
+    sample = await fetch("./sample.json").then((r) => (r.ok ? r.json() : undefined)).catch(() => undefined);
+    if (!sample) {
+      $("banner").textContent = "Test demo, no real money. This page could not load its recorded data, so there is nothing to show yet. Reload the page to try again.";
+      return;
+    }
     $("banner").textContent = sample!.payment
       ? "Test demo, no real money. This page replays and checks a real round on public BSC testnet; to sell and buy a ticket yourself, open Host and start a practice chain in this tab. Self-deployed (unofficial) Privacy Pools v2, mock ASP."
       : "SAMPLE MODE (static page, no backend): the door check runs for real in your browser, but chain lookups replay a table recorded from a local fork run. Run the local stack for the full flow.";

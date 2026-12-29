@@ -402,6 +402,15 @@ try {
   console.log("ok: static page failures are neutral and offer a next step");
   await stat.close();
 
+  const bare = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const bp = await bare.newPage();
+  bp.on("pageerror", (e) => errors.push(e.message));
+  await bp.route(/sample\.json/, (r) => void r.fulfill({ status: 503, body: "unavailable" }));
+  await bp.goto(url + "?static");
+  await bp.waitForFunction(() => document.querySelector("#banner")?.textContent?.includes("could not load its recorded data"), undefined, { timeout: 10_000 });
+  console.log("ok: missing recorded data is said, not left as the local-fork banner");
+  await bare.close();
+
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
