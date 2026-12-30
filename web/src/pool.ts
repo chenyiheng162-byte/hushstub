@@ -4,7 +4,7 @@ import { createPublicClient, createWalletClient, defineChain, http, formatEther,
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { DEFAULT_CIRCUIT_MANIFEST, PoolSessionBuilder, PoseidonHashService, ViemRPCInteractor } from "@0xbow/privacy-pools-v2-sdk";
-import { COMMITMENTS_ABI, type DoorList, type Hex, type Seat, type Ticket } from "./ticket.ts";
+import { COMMITMENTS_ABI, paymentsBySeat, type DoorList, type Hex, type Seat, type Ticket } from "./ticket.ts";
 
 export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Hex;
 
@@ -180,6 +180,7 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
     recipientAddress: host.address, processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
   return { value: total, count: notes.length, left: unspent.length - notes.length,
+    paid: paymentsBySeat(door, account.notes), // the scan above also says which seats were paid
     seats: notes.map((n: any) => slots.get(BigInt(n.noteAddressHash))!) };
 }
 

@@ -211,9 +211,11 @@ $("ev-refresh").onclick = (e) => busy("ev-status", e.target as HTMLElement, asyn
 $("ev-cash").onclick = (e) => busy("ev-status", e.target as HTMLElement, async (say) => {
   const ev = load<Event_>(eventKey());
   if (!ev) throw new Error("Issue seats first");
-  const { value, count, left, seats } = await cashOut(cfg!, await session("host"), ev.door, say);
+  const { value, count, left, seats, paid } = await cashOut(cfg!, await session("host"), ev.door, say);
   const current = currentEvent(ev.door);
   if (current) {
+    // Cash out may be pressed before any "Check payments": a withdrawn seat must not still read as unpaid.
+    current.paid = atLeast(current.paid, paid);
     current.cashed ??= {};
     for (const seat of seats) current.cashed[seat] = (current.cashed[seat] ?? 0) + 1;
     save(eventKey(), current);

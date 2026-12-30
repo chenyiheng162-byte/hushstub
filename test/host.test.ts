@@ -86,6 +86,16 @@ test("Check payments and Cash out still update an unchanged event", async () => 
   assert.deepEqual(JSON.parse(store.get(key)!).cashed, { 1: 1 });
 });
 
+test("Cash out before any payment check does not leave the paid seat looking unpaid", async () => {
+  store.set(key, initial);
+  during = "";
+  await field("ev-cash").click();
+  const saved = JSON.parse(store.get(key)!);
+  assert.deepEqual(saved.cashed, { 1: 1 });
+  assert.deepEqual(saved.paid, { 1: 1 });
+  assert.equal(field("ev-list").children[0].children[1].textContent, "CASHED OUT");
+});
+
 test("an expired invite that turns out to be paid needs no new door list", async () => {
   store.set(key, initial);
   during = "issue-setup";
