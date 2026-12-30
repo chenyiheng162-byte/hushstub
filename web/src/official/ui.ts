@@ -25,6 +25,9 @@ export function mountOfficial(root: HTMLElement) {
     button.disabled = true;
     delete root.dataset.done;
     status.textContent = "Reading BNB Chain mainnet…";
+    // The last read's checks must not stand beside this one, least of all if this one fails.
+    ["of-pool", "of-payment", "of-door", "of-seen", "of-now", "of-badge"].forEach((id) => $(id).replaceChildren());
+    $("of-badge").className = "badge";
     try {
       const [saved, sample] = await Promise.all(["./official.json", "./sample.json"].map(async (f) => (await fetch(f)).json())) as
         [{ payment: TxRecord }, { tickets: { genuine: Ticket } }];

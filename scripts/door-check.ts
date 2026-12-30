@@ -402,6 +402,25 @@ try {
   console.log("ok: static page failures are neutral and offer a next step");
   await stat.close();
 
+  // A second read of the official pool that fails leaves none of the first read's results behind.
+  const off = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const op = await off.newPage();
+  op.on("pageerror", (e) => errors.push(e.message));
+  await op.route((u) => !u.href.startsWith(url), (r) => void r.abort()); // the saved copy, no chain
+  await op.goto(url + "?static");
+  await op.waitForSelector("body[data-ready]");
+  await op.click('nav button[data-tab="official"]');
+  await op.click("#of-read");
+  await op.waitForSelector("#official[data-done]", { timeout: 60_000 });
+  assert.ok((await op.locator("#of-pool li, #of-payment li, #of-door li").count()) > 0);
+  await op.route(/official\.json/, (r) => void r.abort());
+  await op.click("#of-read");
+  await op.waitForFunction(() => document.getElementById("of-status")!.textContent!.startsWith("Failed"), undefined, { timeout: 30_000 });
+  assert.equal(await op.locator("#of-pool li, #of-payment li, #of-door li, #of-seen dd").count(), 0, "old checks stayed beside a failed read");
+  assert.equal(await op.textContent("#of-badge"), "");
+  console.log("ok: a failed re-read of the official pool shows no old results");
+  await off.close();
+
   const bare = await browser.newContext({ viewport: { width: 375, height: 800 } });
   const bp = await bare.newPage();
   bp.on("pageerror", (e) => errors.push(e.message));
