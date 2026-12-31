@@ -177,8 +177,9 @@ export async function cashOut(cfg: StackConfig, host: Session, door: DoorList, s
   await host.session.registerKeystore().catch((e: Error) => { if (!/already/i.test(`${e.name} ${e.message}`)) throw e; });
   await cfg.warm?.([`transact_${notes.length}x1`], say);
   say(`Proving and withdrawing ${notes.length} ticket note(s) in one transaction`);
-  await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
+  const receipt = await host.session.withdraw({ inputCommitments: notes.map((n: any) => n.commitment), amount: toHex(total), tokenId: NATIVE,
     recipientAddress: host.address, processorAddress: host.address, relayAddress: host.address, feeAmount: "0x0" }); // self-submitted: processor = sender
+  if (receipt && !receipt.status) throw new Error("The withdrawal transaction reverted: nothing was withdrawn. Check payments, then try again.");
   return { value: total, count: notes.length, left: unspent.length - notes.length,
     paid: paymentsBySeat(door, account.notes), // the scan above also says which seats were paid
     seats: notes.map((n: any) => slots.get(BigInt(n.noteAddressHash))!) };

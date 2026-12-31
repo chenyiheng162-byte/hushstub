@@ -26,7 +26,10 @@ const session = {
   discoverNotes: async () => { if (during.endsWith("scan")) store.set(key, replacement); },
   exportAccount: async () => ({ notes: during.startsWith("issue") ? [] : [{ noteAddressHash: "7", value: "10", commitment: "4" }] }),
   registerKeystore: async () => {},
-  withdraw: async () => { if (during === "withdraw") store.set(key, replacement); },
+  withdraw: async () => {
+    if (during === "withdraw") store.set(key, replacement);
+    return { status: during !== "reverted" }; // the SDK reports a revert this way instead of throwing
+  },
   generatePaymentRequest: async () => {
     issued++;
     if (during === "issue") store.set(key, replacement);
@@ -94,6 +97,15 @@ test("Cash out before any payment check does not leave the paid seat looking unp
   assert.deepEqual(saved.cashed, { 1: 1 });
   assert.deepEqual(saved.paid, { 1: 1 });
   assert.equal(field("ev-list").children[0].children[1].textContent, "CASHED OUT");
+});
+
+test("a reverted Cash out is not reported as withdrawn", async () => {
+  store.set(key, initial);
+  during = "reverted";
+  field("ev-status").textContent = "";
+  await field("ev-cash").click();
+  assert.match(field("ev-status").textContent, /^Failed: .*reverted/);
+  assert.equal(store.get(key), initial); // no seat is marked cashed out
 });
 
 test("an expired invite that turns out to be paid needs no new door list", async () => {
