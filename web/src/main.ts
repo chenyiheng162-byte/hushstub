@@ -550,8 +550,9 @@ $("d-reset").onclick = async () => {
   let d: DoorList | undefined;
   try { d = doorList(); } catch { /* a damaged list has no seats to forget */ }
   sampleUsed = [];
-  if (d) forget(`used-${d.poolVault}`);
-  if (d && cfg && !memory) await admissions((s) => s.delete(IDBKeyRange.bound(`${d.poolVault}:`, `${d.poolVault}:\uffff`))).catch(() => {});
+  const pool = d && (cfg?.poolAddress ?? d.poolVault); // the key the check stores admissions under
+  if (pool) forget(`used-${pool}`);
+  if (pool && cfg && !memory) await admissions((s) => s.delete(IDBKeyRange.bound(`${pool}:`, `${pool}:\uffff`))).catch(() => {});
   clearVerdict();
 };
 
@@ -581,8 +582,10 @@ $("d-check").onclick = async () => {
       try { return (found = await lookup(pool, c)); } catch (e) { unreachable = true; throw e; }
     });
     if (mine !== checking) return;
-    const list = () => cfg ? load<string[]>(`used-${door.poolVault}`) ?? [] : sampleUsed;
-    const key = usedKey(ticket), seat = `${door.poolVault}:${key}`;
+    // Keyed by this deployment's spelling of the address: a retyped door list must not start an empty used list.
+    const pool = cfg?.poolAddress ?? door.poolVault;
+    const list = () => cfg ? load<string[]>(`used-${pool}`) ?? [] : sampleUsed;
+    const key = usedKey(ticket), seat = `${pool}:${key}`;
     // Only a shared, stored list needs the claim: the sample and the tab chain live in this page alone.
     const shared = !!cfg && !memory;
     const claimed = ok && shared && !list().includes(key) && (await claim(seat));
@@ -593,7 +596,7 @@ $("d-check").onclick = async () => {
     box.textContent = v.ok ? "ADMIT" : "REJECT";
     box.className = `verdict ${v.ok ? "ok" : "bad"}`;
     $("d-checks").replaceChildren(...v.checks.map((c) => el("li", c.ok ? c.name : `${c.name}: ${c.detail}`, c.ok ? "ok" : "bad")));
-    if (v.ok && cfg) save(`used-${door.poolVault}`, [...used, key]);
+    if (v.ok && cfg) save(`used-${pool}`, [...used, key]);
     else if (v.ok) sampleUsed = [...used, key];
   } catch (e) {
     if (mine !== checking) return;

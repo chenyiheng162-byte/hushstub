@@ -148,6 +148,23 @@ try {
   assert.deepEqual([await verdict(page), await verdict(other)].sort(), ["ADMIT", "REJECT"], "two tabs of one browser share the used list");
   console.log("ok: two tabs checking at once admit the seat once");
 
+  // The same door list with its pool address retyped in another letter case is still the same pool.
+  await reset(page);
+  await page.click("#d-check");
+  await settled(page);
+  assert.equal(await verdict(page), "ADMIT");
+  const vault: string = sample.door.poolVault;
+  const retyped = vault === vault.toLowerCase() ? "0x" + vault.slice(2).toUpperCase() : vault.toLowerCase();
+  assert.notEqual(retyped, vault);
+  await page.fill("#d-list", JSON.stringify({ ...sample.door, poolVault: retyped }));
+  await page.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
+  await page.click("#d-check");
+  await settled(page);
+  assert.equal(await verdict(page), "REJECT", "a retyped pool address must not admit the seat again");
+  await page.fill("#d-list", JSON.stringify(sample.door));
+  await page.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
+  console.log("ok: the letter case of the pool address does not reopen a seat");
+
   await reset(page);
   down = true;
   await page.click("#d-check");
