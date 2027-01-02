@@ -69,6 +69,29 @@ try {
     await Promise.all(held.map((r) => r.abort().catch(() => {}))); // or closing the browser waits for them
     await ctx.close();
   }
+  // A node that is up but slow with the door's lookup: the last cheat's answer must not stand while the next is judged.
+  const slow = await browser.newContext({ viewport: { width: 390, height: 800 } });
+  const lookups: Route[] = [];
+  for (const rpc of RPCS) await slow.route((u) => u.href.startsWith(rpc), (r) => {
+    const { id, method } = r.request().postDataJSON() as { id: number; method: string };
+    if (method === "eth_chainId") return r.fulfill({ contentType: "application/json", body: JSON.stringify({ jsonrpc: "2.0", id, result: "0x61" }) });
+    if (method === "eth_call") return void lookups.push(r);
+    return r.abort();
+  });
+  const visit = await slow.newPage();
+  await visit.goto(url);
+  await visit.waitForSelector("body[data-ready]");
+  await visit.click("text=Walk through the round");
+  await visit.click("text=Run all steps");
+  await visit.waitForSelector("#replay[data-done]", { timeout: 180_000 });
+  await visit.click('button[data-cheat="proof"]');
+  await visit.locator('#cheats .status[data-verdict="rejected"]').waitFor({ timeout: 60_000 });
+  await visit.click('button[data-cheat="rehash"]');
+  assert.equal(await visit.textContent("#cheats .status"), "Checking…");
+  assert.equal(await visit.getAttribute("#cheats .status", "data-verdict"), null);
+  console.log("slow lookup: the previous verdict is cleared while the next cheat runs");
+  await Promise.all(lookups.map((r) => r.abort().catch(() => {})));
+  await slow.close();
 } finally {
   await browser.close();
   site.closeAllConnections();

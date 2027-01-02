@@ -430,10 +430,14 @@ function doorList(): DoorList | undefined {
   if (pasted) return parseDoorList(pasted);
   return cfg ? load<Event_>(eventKey())?.door : sample?.door;
 }
+/** The door list behind the last check, until the verdict is cleared. */
+let checkedAgainst: string | undefined;
 function describeDoor() {
   let d: DoorList | undefined;
   try { d = doorList(); }
   catch (e) { $("d-event").textContent = (e as Error).message.slice(0, 200); return; }
+  // A verdict was given against one door list: once the event was replaced or a seat reissued, it says nothing.
+  if (checkedAgainst && JSON.stringify(d) !== checkedAgainst) clearVerdict();
   $("d-event").textContent = d ? `${d.event}: ${plural(d.seats.length, "seat")} at ${formatEther(BigInt(d.price))} ${d.chainId === 56 ? "BNB, real money on the official pool" : "tBNB"}` : "No door list yet. Issue seats on the Host tab.";
   return d;
 }
@@ -476,6 +480,7 @@ const claim = (seat: string) => admissions((s) => s.add(Date.now(), seat)).then(
 let rescan = false;
 const clearVerdict = () => {
   checking++;
+  checkedAgainst = undefined;
   rescan = false;
   $("d-verdict").textContent = "Waiting";
   $("d-verdict").className = "verdict";
@@ -563,6 +568,7 @@ $("d-check").onclick = async () => {
   try {
     const door = doorList();
     if (!door) throw new Error("No door list loaded");
+    checkedAgainst = JSON.stringify(door);
     // With a stack, the lookup is pinned to the deployment this page was configured for.
     if (cfg && door.poolVault.toLowerCase() !== cfg.poolAddress.toLowerCase()) throw new Error("Door list is for another pool");
     if (!cfg && sample!.payment && door.chainId !== chainOf(door.poolVault)) throw new Error("Door list names the wrong chain for this pool");

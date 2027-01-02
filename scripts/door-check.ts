@@ -223,6 +223,32 @@ try {
   console.log("ok: no camera leaves the verdict neutral");
   await page.close(); await other.close();
 
+  // A verdict belongs to the door list it was checked against: replacing the event takes it off the screen.
+  const staff = await ctx.newPage();
+  staff.on("pageerror", (e) => errors.push(e.message));
+  staff.on("dialog", (d) => void d.accept());
+  await staff.goto(url);
+  await staff.waitForSelector("body[data-ready]");
+  const store = (list: unknown) => staff.evaluate(([k, v]) => localStorage.setItem(k, v),
+    [`hushstub:event-${sample.door.poolVault}`, JSON.stringify({ door: list, invites: [], paid: {} })]);
+  await store(sample.door);
+  await staff.click('nav button[data-tab="door"]');
+  await reset(staff);
+  await staff.fill("#d-ticket", JSON.stringify(sample.tickets.genuine));
+  await staff.click("#d-check");
+  await settled(staff);
+  assert.equal(await verdict(staff), "ADMIT");
+  await staff.click('nav button[data-tab="host"]');
+  await staff.click('nav button[data-tab="door"]');
+  assert.equal(await verdict(staff), "ADMIT", "the verdict stays while the door list is the same");
+  await store({ ...sample.door, event: "Another night" });
+  await staff.click('nav button[data-tab="host"]');
+  await staff.click('nav button[data-tab="door"]');
+  assert.equal(await verdict(staff), "Waiting", "a verdict for the old door list must not stand under the new event");
+  assert.equal(await staff.locator("#d-checks li").count(), 0);
+  console.log("ok: a replaced event clears the old verdict");
+  await staff.close();
+
   // The camera permission is answered after the visitor has left the Door tab: the camera must not stay on.
   const cam = await door();
   // A string, not a function: the TypeScript loader wraps nested functions in a helper the page does not have.

@@ -149,6 +149,9 @@ export function mountReplay(root: HTMLElement, door: DoorList, ticket: Ticket) {
       const b = el("button", c.label) as HTMLButtonElement;
       b.dataset.cheat = c.id;
       b.onclick = () => guard(async () => {
+        // The last cheat's answer must not stand while this one is still being judged.
+        verdict.textContent = "Checking…";
+        delete verdict.dataset.verdict;
         try {
           const r = await c.run(loaded!.round);
           verdict.textContent = r.rejected ? `REJECT: ${r.why}` : "ACCEPTED: this should not happen";
